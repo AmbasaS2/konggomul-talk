@@ -518,6 +518,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   sendOnEnter: true,
   characterRooms: {},
   roomVoiceNotes: {},
+  legacyCharacterKeyOwners: {},
   guestRecentCharacters: [],
   guestVoiceNotes: {},
   lastActiveRoom: null,
@@ -778,7 +779,7 @@ function getSettings() {
   const settings = context.extensionSettings;
   if (!settings[MODULE_NAME]) settings[MODULE_NAME] = cloneDefaults();
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
-    if (!Object.hasOwn(settings[MODULE_NAME], k)) settings[MODULE_NAME][k] = v;
+    if (!Object.hasOwn(settings[MODULE_NAME], k)) settings[MODULE_NAME][k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
   }
   if (!settings[MODULE_NAME].characterRooms || typeof settings[MODULE_NAME].characterRooms !== 'object' || Array.isArray(settings[MODULE_NAME].characterRooms)) settings[MODULE_NAME].characterRooms = {};
   if (!settings[MODULE_NAME].roomVoiceNotes || typeof settings[MODULE_NAME].roomVoiceNotes !== 'object' || Array.isArray(settings[MODULE_NAME].roomVoiceNotes)) settings[MODULE_NAME].roomVoiceNotes = {};
@@ -941,10 +942,66 @@ function getUserName() {
   return context.name1 || context.power_user?.name || '유저';
 }
 
+function rawCharacterIdentity(character) {
+  return String(character?.avatar || character?.name || character?.data?.name || 'character');
+}
+function legacyCharacterKey(raw) {
+  return String(raw).replace(/[^a-zA-Z0-9가-힣_.-]/g, '_').slice(0, 120);
+}
+function resolveCharacterStorageKey(raw, claims = {}) {
+  const old = legacyCharacterKey(raw);
+  if (Object.hasOwn(claims, old) && claims[old] === raw) return old;
+  if (!Object.hasOwn(claims, old) && old === raw && raw !== 'no-character' &&
+      !isSharedRoomStore(raw) && !Object.hasOwn(Object.prototype, raw)) return old;
+  return 'avatar:' + raw;
+}
 function getCharKey(character = getCurrentCharacter()) {
   if (!character) return 'no-character';
-  const raw = character.avatar || character.name || character.data?.name || 'character';
-  return String(raw).replace(/[^a-zA-Z0-9가-힣_.-]/g, '_').slice(0, 120);
+  const claims = ctx()?.extensionSettings?.[MODULE_NAME]?.legacyCharacterKeyOwners || {};
+  return resolveCharacterStorageKey(rawCharacterIdentity(character), claims);
+}
+function bindLegacyCharacterKeys() {
+  const settings = getSettings();
+  const claims = settings.legacyCharacterKeyOwners && typeof settings.legacyCharacterKeyOwners === 'object' &&
+    !Array.isArray(settings.legacyCharacterKeyOwners) ? settings.legacyCharacterKeyOwners : {};
+  const characters = Object.values(ctx().characters || {}).filter(Boolean);
+  if (!characters.length) return;
+  const store = getServerRoomStore();
+  const known = new Set([...Object.keys(store), ...Object.keys(settings.roomVoiceNotes || {}),
+    ...Object.keys(settings.guestVoiceNotes || {}), ...(settings.guestRecentCharacters || [])]);
+  for (const room of store[GUEST_ROOM_STORE_KEY]?.rooms || []) if (room.guestCharacterKey) known.add(room.guestCharacterKey);
+  for (const room of store[GROUP_ROOM_STORE_KEY]?.rooms || []) {
+    for (const key of room.groupCharacterKeys || []) known.add(key);
+    for (const message of room.messages || []) if (message.speakerKey) known.add(message.speakerKey);
+  }
+  const byLegacy = new Map();
+  for (const character of characters) {
+    const raw = rawCharacterIdentity(character);
+    const old = legacyCharacterKey(raw);
+    if (!byLegacy.has(old)) byLegacy.set(old, new Map());
+    byLegacy.get(old).set(raw, getCharName(character));
+  }
+  let changed = false;
+  let ambiguous = false;
+  for (const key of known) {
+    if (typeof key !== 'string' || !key || isSharedRoomStore(key) || key === 'no-character' || key.startsWith('avatar:') ||
+        Object.hasOwn(Object.prototype, key) || Object.hasOwn(claims, key)) continue;
+    const candidates = byLegacy.get(key);
+    if (!candidates?.size) continue;
+    // Preserve old files. Do not assign a known collision to an arbitrary card.
+    let raw = candidates.size === 1 ? [...candidates.keys()][0] : null;
+    const label = roomFileIndex?.labels?.[key];
+    if (raw !== null && raw !== key && label && label !== key && label !== key.replace(/\.[^.]+$/, '') && label !== candidates.get(raw)) raw = null;
+    if (raw !== null && Object.hasOwn(store, 'avatar:' + raw)) raw = null;
+    Object.defineProperty(claims, key, { value: raw, enumerable: true, configurable: true, writable: true });
+    changed = true;
+    ambiguous ||= raw === null;
+  }
+  if (changed) {
+    settings.legacyCharacterKeyOwners = claims;
+    saveSettings();
+  }
+  if (ambiguous) alert(uiText('error.ambiguousLegacyOwner'));
 }
 
 function getRoomOwnerLabel(ownerKey) {
@@ -4381,20 +4438,20 @@ function setPanelCollapsed(collapsed) {
   }
 }
 
-function exportCurrentCharacterRooms() {
+function exportCurrentCharacterRooms(ownerKey = getCharKey()) {
   try {
     const payload = {
       app: 'Konggomul Talk',
       version: EXTENSION_VERSION,
       exportedAt: new Date().toISOString(),
-      characterKey: getCharKey(),
-      characterName: getCharName(),
-      data: (roomStateCharKey === getCharKey() ? roomState : getServerRoomStore()[getCharKey()]) || { rooms: [] }
+      characterKey: ownerKey,
+      characterName: getRoomOwnerLabel(ownerKey),
+      data: (roomStateCharKey === ownerKey ? roomState : getServerRoomStore()[ownerKey]) || { rooms: [] }
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const safeName = getCharKey().replace(/[^a-zA-Z0-9가-힣_.-]/g, '_');
+    const safeName = ownerKey.replace(/[^a-zA-Z0-9가-힣_.-]/g, '_').slice(0, 120);
     a.href = url;
     a.download = `konggomul-talk-${safeName}-${new Date().toISOString().slice(0,10)}.json`;
     document.body.appendChild(a);
@@ -4411,6 +4468,19 @@ function exportCurrentCharacterRooms() {
 function normalizeImportedRoomState(raw) {
   const imported = raw?.data && Array.isArray(raw.data.rooms) ? raw.data : raw;
   if (!imported || !Array.isArray(imported.rooms)) throw uiError('dialog.invalidBackup');
+  const roomIds = new Set();
+  for (const room of imported.rooms) {
+    if (!room || typeof room !== 'object' || Array.isArray(room)) throw uiError('dialog.invalidBackup');
+    if (room.id != null && roomIds.has(String(room.id))) throw uiError('dialog.invalidBackup');
+    if (room.id != null) roomIds.add(String(room.id));
+    const messageIds = new Set();
+    if (room.messages != null && !Array.isArray(room.messages)) throw uiError('dialog.invalidBackup');
+    for (const message of room.messages || []) {
+      if (!message || typeof message !== 'object' || Array.isArray(message)) throw uiError('dialog.invalidBackup');
+      if (message.id != null && messageIds.has(String(message.id))) throw uiError('dialog.invalidBackup');
+      if (message.id != null) messageIds.add(String(message.id));
+    }
+  }
   const next = {
     rooms: imported.rooms.map(room => ({
       id: String(room.id || ('room_' + Date.now() + '_' + Math.random().toString(16).slice(2))),
@@ -4455,6 +4525,9 @@ function importCurrentCharacterRooms(e) {
   const input = e?.target;
   const file = input?.files?.[0];
   if (!file) return;
+  const targetKey = getCharKey();
+  const epoch = lifecycleEpoch, saveEpoch = persistenceEpoch;
+  const current = () => lifecycleEnabled && roomFilesReady && !cleanInProgress && !groupStartPending && epoch === lifecycleEpoch && saveEpoch === persistenceEpoch && getCharKey() === targetKey;
   if (!confirm(uiText('dialog.importMainConfirm'))) {
     input.value = '';
     return;
@@ -4464,9 +4537,11 @@ function importCurrentCharacterRooms(e) {
     try {
       const parsed = JSON.parse(String(reader.result || '{}'));
       if (parsed.scope === 'guestOoc' || parsed.scope === 'groupTalk') throw uiError('dialog.guestBackupWrong');
-      if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+      if (!current()) throw uiError('error.importContextChanged');
       const imported = normalizeImportedRoomState(parsed);
-      imported.rooms = imported.rooms.filter(room => getRoomMode(room) !== 'guestOoc');
+      if (imported.rooms.some(room => ['guestOoc', 'groupTalk'].includes(getRoomMode(room)))) throw uiError('dialog.invalidBackup');
+      if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+      if (!current()) throw uiError('error.importContextChanged');
       if (!imported.rooms.length) imported.rooms = createResetRoomState(imported).rooms;
       const importedAt = Date.now();
       imported.resetAt = importedAt;
@@ -4474,7 +4549,7 @@ function importCurrentCharacterRooms(e) {
       imported.deletedRooms = {};
       imported.deletedMessages = {};
       for (const room of imported.rooms) room.updatedAt = Math.max(Number(room.updatedAt || 0), importedAt);
-      const mainKey = getCharKey();
+      const mainKey = targetKey;
       if (roomStateCharKey === mainKey) {
         roomState = imported;
         activeRoomId = roomState.rooms[0]?.id || null;
@@ -4491,6 +4566,8 @@ function importCurrentCharacterRooms(e) {
       input.value = '';
     }
   };
+  reader.onerror = () => { input.value = ''; alert(uiText('error.invalidData')); };
+  reader.onabort = () => { input.value = ''; };
   reader.readAsText(file);
 }
 
@@ -4530,13 +4607,17 @@ function importGuestRooms(event) {
     input.value = '';
     return;
   }
+  const epoch = lifecycleEpoch, saveEpoch = persistenceEpoch;
+  const current = () => lifecycleEnabled && roomFilesReady && !cleanInProgress && !groupStartPending && epoch === lifecycleEpoch && saveEpoch === persistenceEpoch;
   const reader = new FileReader();
   reader.onload = async () => {
     try {
       const parsed = JSON.parse(String(reader.result || '{}'));
       if (parsed.scope !== 'guestOoc' || !Array.isArray(parsed.data?.rooms)) throw uiError('dialog.invalidGuestBackup');
-      if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+      if (!current()) throw uiError('error.importContextChanged');
       const imported = normalizeImportedRoomState(parsed);
+      if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+      if (!current()) throw uiError('error.importContextChanged');
       imported.rooms = imported.rooms.filter(room => getRoomMode(room) === 'guestOoc' && room.guestCharacterKey);
       imported.updatedAt = Date.now();
       imported.resetAt = imported.updatedAt;
@@ -4565,6 +4646,8 @@ function importGuestRooms(event) {
       input.value = '';
     }
   };
+  reader.onerror = () => { input.value = ''; alert(uiText('error.invalidData')); };
+  reader.onabort = () => { input.value = ''; };
   reader.readAsText(file);
 }
 
@@ -4723,13 +4806,17 @@ function importGroupRooms(event) {
   const file = input?.files?.[0];
   if (!file) return;
   if (!confirm(uiText('group.importConfirm'))) { input.value = ''; return; }
+  const epoch = lifecycleEpoch, saveEpoch = persistenceEpoch;
+  const current = () => lifecycleEnabled && roomFilesReady && !cleanInProgress && !groupStartPending && epoch === lifecycleEpoch && saveEpoch === persistenceEpoch;
   const reader = new FileReader();
   reader.onload = async () => {
     try {
       const parsed = JSON.parse(String(reader.result || '{}'));
       if (parsed.scope !== 'groupTalk' || !Array.isArray(parsed.data?.rooms)) throw uiError('group.importWrong');
-      if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+      if (!current()) throw uiError('error.importContextChanged');
       const imported = normalizeImportedRoomState(parsed);
+      if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+      if (!current()) throw uiError('error.importContextChanged');
       imported.rooms = imported.rooms.filter(room => getRoomMode(room) === 'groupTalk' && room.groupCharacterKeys?.length >= 2);
       imported.updatedAt = Date.now(); imported.resetAt = imported.updatedAt;
       imported.deletedRooms = {}; imported.deletedMessages = {};
@@ -4745,6 +4832,8 @@ function importGroupRooms(event) {
       alert(uiText('group.importFailed', uiErrorDetail(error)));
     } finally { input.value = ''; }
   };
+  reader.onerror = () => { input.value = ''; alert(uiText('error.invalidData')); };
+  reader.onabort = () => { input.value = ''; };
   reader.readAsText(file);
 }
 
@@ -5039,7 +5128,12 @@ async function openStoredCharacterRoomResetPopup() {
   }
   const warning = document.createElement('p');
   warning.textContent = uiText('dialog.resetDeviceWarning');
-  content.append(question, explanation, select, warning);
+  const exportButton = document.createElement('button');
+  exportButton.type = 'button';
+  exportButton.className = 'menu_button';
+  exportButton.textContent = uiText('data.export');
+  exportButton.addEventListener('click', () => exportCurrentCharacterRooms(String(select.value || '')));
+  content.append(question, explanation, select, exportButton, warning);
 
   const popup = new Popup(content, POPUP_TYPE.CONFIRM, null, {
     okButton: uiText('dialog.resetButton'),
@@ -7178,7 +7272,8 @@ async function init() {
     // Keep launcher, panel, and room actions unavailable until migration is
     // fully backed up and the separate store files are verified.
     const filesLoaded = await initializeRoomFileStorage(runEpoch);
-    if (!filesLoaded) return false;
+    if (!filesLoaded || !lifecycleEnabled || runEpoch !== lifecycleEpoch) return false;
+    bindLegacyCharacterKeys();
     renderSettings();
     ensurePanel();
     if (!ensureLauncher()) return false;
@@ -7236,6 +7331,10 @@ jQuery(() => {
       if (!lifecycleEnabled || cleanInProgress) return;
       try {
         await init();
+        if (roomFilesReady && !explicitRoomSelectionThisSession && !generationInFlight && lifecycleEnabled) {
+          bindLegacyCharacterKeys();
+          if (!isSharedRoomStore(roomStateCharKey) && roomStateCharKey !== getCharKey()) await loadRooms();
+        }
         // Startup can begin before SillyTavern finishes restoring its global
         // settings. Retry once when APP_READY fires if copies still remain.
         if (roomFilesReady && Object.keys(getSettings().characterRooms || {}).length) {
