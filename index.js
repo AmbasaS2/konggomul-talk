@@ -561,6 +561,10 @@ const MESSAGE_LONG_PRESS_MS = 850;
 const MESSAGE_LONG_PRESS_MOVE_CANCEL_PX = 12;
 let initialized = false;
 let resizeObserver = null;
+let panelInteractionController = null;
+let collapsedSuppressTimer = null;
+let voiceNoteSaveTimer = null;
+let voiceNoteSaveOwner = null;
 let draggingPanel = null;
 let collapsedButtonSuppressClick = false;
 let worldInfoModulePromise = null;
@@ -1593,6 +1597,18 @@ function roomStateFingerprint(data) {
 async function persistRoomSnapshot(charKey, data, saveEpoch = persistenceEpoch) {
   if (!charKey || cleanInProgress || saveEpoch !== persistenceEpoch) return data;
   const snapshot = JSON.parse(JSON.stringify(normalizeStoredRoomState(data || { rooms: [] })));
+  // A newly saved literal legacy-safe avatar owns that key permanently. Later
+  // installation of a card with a lossy legacy alias cannot displace it.
+  if (!isSharedRoomStore(charKey) && !charKey.startsWith('avatar:') && charKey !== 'no-character' &&
+      !Object.hasOwn(Object.prototype, charKey) && getCharKey() === charKey) {
+    const settings = getSettings();
+    const claims = settings.legacyCharacterKeyOwners;
+    const raw = rawCharacterIdentity(getCurrentCharacter());
+    if (raw === charKey && claims && !Object.hasOwn(claims, charKey)) {
+      Object.defineProperty(claims, charKey, { value: raw, enumerable: true, writable: true, configurable: true });
+      saveSettings();
+    }
+  }
 
   const persist = async () => {
     if (cleanInProgress || saveEpoch !== persistenceEpoch) return snapshot;
@@ -1645,6 +1661,7 @@ async function loadRooms({ expectedLifecycleEpoch = lifecycleEpoch, storageKey =
   if (!lifecycleEnabled || cleanInProgress) return false;
   const loadSequence = ++roomLoadSequence;
   // Flush any pending write before switching between the current-character and global guest stores.
+  await flushVoiceNoteSave().catch(() => undefined);
   await roomSaveQueue.catch(() => undefined);
   const charKey = storageKey || getCharKey();
   const isGuestStore = isSharedRoomStore(charKey);
@@ -1683,15 +1700,16 @@ async function loadRooms({ expectedLifecycleEpoch = lifecycleEpoch, storageKey =
   return true;
 }
 
-async function saveRooms() {
-  if (cleanInProgress) return roomState;
+function saveRooms() {
+  if (cleanInProgress) return Promise.resolve(roomState);
   const charKey = roomStateCharKey || getCharKey();
+  if (voiceNoteSaveOwner === charKey) clearPendingVoiceNoteSave();
   if (!roomState || typeof roomState !== 'object') roomState = { rooms: [] };
   if (!Array.isArray(roomState.rooms)) roomState.rooms = [];
   if (roomState.rooms.length === 1 && roomState.rooms[0]?.id === transientDefaultRoomId &&
       !hasRealConversationMessage(roomState.rooms[0]) && !roomFileIndex?.keys.includes(charKey)) {
     // No conversation has started, so a voice-note edit or UI refresh must not create an empty file.
-    return roomState;
+    return Promise.resolve(roomState);
   }
   if (!roomState.rooms.length && !isSharedRoomStore(charKey)) {
     resetToDefaultKongtalkRoom('save-no-rooms');
@@ -1705,7 +1723,11 @@ async function saveRooms() {
   roomState.updatedAt = Date.now();
   roomState = normalizeStoredRoomState(roomState);
   const snapshot = JSON.parse(JSON.stringify(roomState));
-  return persistRoomSnapshot(charKey, snapshot);
+  const pending = persistRoomSnapshot(charKey, snapshot);
+  // Fire-and-forget UI handlers should not create unhandled rejections.
+  // Awaiting callers still receive the original rejection.
+  void pending.catch(() => undefined);
+  return pending;
 }
 
 function defaultRoomTitle(now = Date.now(), modeKey = null) {
@@ -2159,7 +2181,7 @@ function getVoiceNote() {
     return String(typeof fromGuest === 'string' ? fromGuest :
       (getServerRoomStore()[room.guestCharacterKey]?.voiceNote || settings.roomVoiceNotes[room.guestCharacterKey] || ''));
   }
-  return String(typeof roomState?.voiceNote === 'string' ? roomState.voiceNote : getSettings().roomVoiceNotes[roomStateCharKey || getCharKey()] || '');
+  return String(roomState?.voiceNote || getSettings().roomVoiceNotes[roomStateCharKey || getCharKey()] || '');
 }
 
 function setVoiceNote(text) {
@@ -2171,9 +2193,29 @@ function setVoiceNote(text) {
   }
   if (!roomState) roomState = { rooms: [] };
   roomState.voiceNote = String(text || '');
-  getSettings().roomVoiceNotes[roomStateCharKey || getCharKey()] = roomState.voiceNote;
+  const owner = roomStateCharKey || getCharKey();
+  getSettings().roomVoiceNotes[owner] = roomState.voiceNote;
   saveSettings();
-  saveRooms();
+  if (voiceNoteSaveOwner && voiceNoteSaveOwner !== owner) void flushVoiceNoteSave().catch(() => undefined);
+  clearPendingVoiceNoteSave();
+  voiceNoteSaveOwner = owner;
+  voiceNoteSaveTimer = setTimeout(() => { void flushVoiceNoteSave().catch(() => undefined); }, 400);
+}
+
+function clearPendingVoiceNoteSave() {
+  if (voiceNoteSaveTimer !== null) clearTimeout(voiceNoteSaveTimer);
+  voiceNoteSaveTimer = null;
+  voiceNoteSaveOwner = null;
+}
+
+async function flushVoiceNoteSave() {
+  const owner = voiceNoteSaveOwner;
+  clearPendingVoiceNoteSave();
+  if (!owner || cleanInProgress) return;
+  if (owner === roomStateCharKey) return saveRooms();
+  await roomSaveQueue.catch(() => undefined);
+  const stored = getServerRoomStore()[owner];
+  if (stored) return persistRoomSnapshot(owner, { ...stored, voiceNote: String(getSettings().roomVoiceNotes[owner] ?? '') });
 }
 
 function getVoiceNoteBlock() {
@@ -3501,10 +3543,7 @@ async function generateGroupCompletion(userText, task) {
 
 
 function ensurePanel() {
-  if (panelEl) {
-    bindPanelViewportRepairEvents();
-    return;
-  }
+  if (panelEl) return;
   panelRenderPending = true;
   panelEl = document.createElement('div');
   panelEl.id = 'tua-panel';
@@ -3806,6 +3845,7 @@ function ensurePanel() {
   $('#tua-messages').on('click', () => { closeSettingsPanel(); closeRoomList(); closeModePicker(); })
     .on('scroll.tuaPressCancel', cancelMessageLongPress);
 
+  panelInteractionController = new AbortController();
   makePanelDraggable();
   makePanelResizable();
   bindPanelViewportRepairEvents();
@@ -3838,10 +3878,11 @@ function makePanelResizable() {
   if (!panelEl || panelEl.dataset.resizeReady === '1') return;
   panelEl.dataset.resizeReady = '1';
   const handle = panelEl.querySelector('#tua-resize-handle');
+  const signal = panelInteractionController.signal;
   if (!handle) return;
 
   const startResize = (e) => {
-    if (panelEl.classList.contains('tua-collapsed')) return;
+    if (panelEl.classList.contains('tua-collapsed') || resizingPanel || draggingPanel || (e.button !== undefined && e.button !== 0)) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = panelEl.getBoundingClientRect();
@@ -3858,14 +3899,14 @@ function makePanelResizable() {
   };
 
   const moveResize = (e) => {
-    if (!resizingPanel) return;
+    if (!resizingPanel || resizingPanel.pointerId !== e.pointerId) return;
     e.preventDefault();
     const width = resizingPanel.startWidth + (e.clientX - resizingPanel.startX);
     const height = resizingPanel.startHeight + (e.clientY - resizingPanel.startY);
     const next = normalizePanelSize(width, height, false);
     document.documentElement.style.setProperty('--tua-panel-width', `${next.width}px`);
     document.documentElement.style.setProperty('--tua-panel-height', `${next.height}px`);
-    if (Number.isFinite(Number(getSettings().panelLeft)) && Number.isFinite(Number(getSettings().panelTop))) {
+    if (getSettings().panelLeft != null && getSettings().panelTop != null && Number.isFinite(Number(getSettings().panelLeft)) && Number.isFinite(Number(getSettings().panelTop))) {
       const pos = clampPanelPosition(getSettings().panelLeft, getSettings().panelTop);
       panelEl.style.left = `${pos.left}px`;
       panelEl.style.top = `${pos.top}px`;
@@ -3873,7 +3914,7 @@ function makePanelResizable() {
   };
 
   const endResize = (e) => {
-    if (!resizingPanel) return;
+    if (!resizingPanel || resizingPanel.pointerId !== e.pointerId) return;
     const width = resizingPanel.startWidth + (e.clientX - resizingPanel.startX);
     const height = resizingPanel.startHeight + (e.clientY - resizingPanel.startY);
     resizingPanel = null;
@@ -3882,10 +3923,10 @@ function makePanelResizable() {
     applyPanelSize(width, height, 'drag');
   };
 
-  handle.addEventListener('pointerdown', startResize);
-  window.addEventListener('pointermove', moveResize);
-  window.addEventListener('pointerup', endResize);
-  window.addEventListener('pointercancel', endResize);
+  handle.addEventListener('pointerdown', startResize, { signal });
+  window.addEventListener('pointermove', moveResize, { signal });
+  window.addEventListener('pointerup', endResize, { signal });
+  window.addEventListener('pointercancel', endResize, { signal });
 }
 
 function getViewportBounds() {
@@ -3925,7 +3966,7 @@ function clampPanelPosition(left, top) {
 function applyPanelPosition() {
   if (!panelEl) return;
   const s = getSettings();
-  if (Number.isFinite(Number(s.panelLeft)) && Number.isFinite(Number(s.panelTop))) {
+  if (s.panelLeft != null && s.panelTop != null && s.panelLeft !== '' && s.panelTop !== '' && Number.isFinite(Number(s.panelLeft)) && Number.isFinite(Number(s.panelTop))) {
     const pos = clampPanelPosition(s.panelLeft, s.panelTop);
     panelEl.style.left = `${pos.left}px`;
     panelEl.style.top = `${pos.top}px`;
@@ -3944,8 +3985,10 @@ function makePanelDraggable() {
   panelEl.dataset.draggableReady = '1';
   const header = panelEl.querySelector('.tua-header');
   const collapsedButton = panelEl.querySelector('#tua-collapsed-button');
+  const signal = panelInteractionController.signal;
 
   const startDrag = (clientX, clientY, pointerId, originalEvent, options = {}) => {
+    if (draggingPanel || resizingPanel || (originalEvent?.button !== undefined && originalEvent.button !== 0)) return;
     if (!options.allowButton && originalEvent?.target?.closest?.('button, select, input, textarea')) return;
     const rect = panelEl.getBoundingClientRect();
     draggingPanel = {
@@ -3990,39 +4033,41 @@ function makePanelDraggable() {
     draggingPanel = null;
     if (wasCollapsedButtonDrag) {
       collapsedButtonSuppressClick = true;
-      window.setTimeout(() => { collapsedButtonSuppressClick = false; }, 350);
+      clearTimeout(collapsedSuppressTimer);
+      collapsedSuppressTimer = window.setTimeout(() => { collapsedButtonSuppressClick = false; collapsedSuppressTimer = null; }, 350);
       return;
     }
     if (shouldOpenCollapsedButton) {
       collapsedButtonSuppressClick = true;
       setPanelCollapsed(false);
       setPanelVisible(true);
-      window.setTimeout(() => { collapsedButtonSuppressClick = false; }, 350);
+      clearTimeout(collapsedSuppressTimer);
+      collapsedSuppressTimer = window.setTimeout(() => { collapsedButtonSuppressClick = false; collapsedSuppressTimer = null; }, 350);
     }
   };
 
-  if (header) header.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, 'mouse', e));
-  if (collapsedButton) collapsedButton.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, 'mouse-collapsed', e, { allowButton: true, collapsedButton: true }));
-  document.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY, e));
-  document.addEventListener('mouseup', endDrag);
+  if (header) header.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, 'mouse', e), { signal });
+  if (collapsedButton) collapsedButton.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, 'mouse-collapsed', e, { allowButton: true, collapsedButton: true }), { signal });
+  document.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY, e), { signal });
+  document.addEventListener('mouseup', endDrag, { signal });
 
   if (header) header.addEventListener('touchstart', (e) => {
     const t = e.touches?.[0];
     if (!t) return;
     startDrag(t.clientX, t.clientY, 'touch', e);
-  }, { passive: false });
+  }, { passive: false, signal });
   if (collapsedButton) collapsedButton.addEventListener('touchstart', (e) => {
     const t = e.touches?.[0];
     if (!t) return;
     startDrag(t.clientX, t.clientY, 'touch-collapsed', e, { allowButton: true, collapsedButton: true });
-  }, { passive: false });
+  }, { passive: false, signal });
   document.addEventListener('touchmove', (e) => {
     const t = e.touches?.[0];
     if (!t) return;
     moveDrag(t.clientX, t.clientY, e);
-  }, { passive: false });
-  document.addEventListener('touchend', endDrag);
-  document.addEventListener('touchcancel', endDrag);
+  }, { passive: false, signal });
+  document.addEventListener('touchend', endDrag, { signal });
+  document.addEventListener('touchcancel', endDrag, { signal });
 }
 
 
@@ -6654,7 +6699,7 @@ function getVisibleRoomEntries() {
   const entries = [];
   for (const ownerKey of keys) {
     // A freshly displayed default room is not a saved conversation.
-    if (roomFilesReady && roomFileIndex && !roomFileIndex.keys.includes(ownerKey)) continue;
+    if (roomFilesReady && roomFileIndex && !roomFileIndex.keys.includes(ownerKey) && !unsavedRoomOwners.has(ownerKey)) continue;
     const saved = roomStateCharKey === ownerKey ? roomState : getServerRoomStore()[ownerKey];
     for (const room of getSortedRooms(saved || { rooms: [] })) entries.push({ room, ownerKey });
   }
@@ -7118,7 +7163,7 @@ function ensureExtensionMenuEntry() {
   entry.className = 'list-group-item flex-container flexGap5 interactable tua-extension-menu-entry';
   entry.setAttribute('role', 'button');
   entry.setAttribute('tabindex', '0');
-  entry.innerHTML = `<span class="tua-extension-menu-icon extensionsMenuExtensionButton">${getTheme().menuIcon}</span><span class="tua-extension-menu-text">${uiHtml('app.title')}</span>`;
+  entry.innerHTML = `<span class="tua-extension-menu-icon extensionsMenuExtensionButton">${escapeHtml(getTheme().menuIcon)}</span><span class="tua-extension-menu-text">${uiHtml('app.title')}</span>`;
   entry.addEventListener('click', () => {
     const st = getSettings();
     if (!st.enabled) {
@@ -7193,7 +7238,7 @@ function bindRuntimeEvents() {
 
 function unbindRuntimeEvents() {
   const context = ctx();
-  const off = context.eventSource?.off;
+  const off = context.eventSource?.off || context.eventSource?.removeListener;
   if (eventHandlersBound && typeof off === 'function') {
     try { off.call(context.eventSource, context.event_types?.CHAT_CHANGED, chatChangedHandler); } catch {}
     try { off.call(context.eventSource, context.event_types?.CHARACTER_EDITED, characterEditedHandler); } catch {}
@@ -7244,7 +7289,19 @@ function cleanupRuntimeState() {
   homeRoomEntries = null;
   homeRenderPending = true;
   panelRenderPending = true;
-  if (panelEl) setPanelVisible(false, { persistPreference: false });
+  // Do not call ensurePanel()/setPanelVisible() during teardown.
+  panelInteractionController?.abort();
+  panelInteractionController = null;
+  clearTimeout(collapsedSuppressTimer);
+  collapsedSuppressTimer = null;
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  if (panelEl) $(panelEl).remove();
+  panelEl = null;
+  $('#tua-settings').remove();
+  for (const key of ['--tua-font-size', '--tua-speaker-avatar-size', '--tua-panel-width', '--tua-panel-height']) {
+    document.documentElement.style.removeProperty(key);
+  }
 }
 
 function cancelPendingInitialization() {
@@ -7271,7 +7328,7 @@ async function init() {
     getSettings();
     // Keep launcher, panel, and room actions unavailable until migration is
     // fully backed up and the separate store files are verified.
-    const filesLoaded = await initializeRoomFileStorage(runEpoch);
+    const filesLoaded = await withRoomStorageLock(() => initializeRoomFileStorage(runEpoch));
     if (!filesLoaded || !lifecycleEnabled || runEpoch !== lifecycleEpoch) return false;
     bindLegacyCharacterKeys();
     renderSettings();
@@ -7359,25 +7416,39 @@ export function onEnable() {
   lifecycleEnabled = true;
   cleanInProgress = false;
   lifecycleEpoch += 1;
-  requestInit();
+  const epoch = lifecycleEpoch;
+  const pending = initPromise;
+  if (pending) void pending.catch(() => undefined).finally(() => {
+    if (lifecycleEnabled && epoch === lifecycleEpoch) requestInit();
+  });
+  else requestInit();
 }
 
 export async function onDisable() {
   lifecycleEnabled = false;
-  lifecycleEpoch += 1;
+  const epoch = ++lifecycleEpoch;
   roomLoadSequence += 1;
-  cancelPendingInitialization();
-  cleanupRuntimeState();
-  if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
-  await roomSaveQueue;
-  // A re-enable must reread server snapshots, not retain potentially stale
-  // revisions from before another device wrote data.
-  roomFilesReady = false;
-  roomFileStoreCache = null;
-  roomFileIndex = null;
-  roomFileRevisions = {};
-  unsavedRoomOwners.clear();
   initialized = false;
+  cancelPendingInitialization();
+  // Queue the last edited voice note before removing the UI.
+  const noteSave = flushVoiceNoteSave().catch(() => undefined);
+  cleanupRuntimeState();
+  try {
+    if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+    await noteSave;
+    await roomSaveQueue;
+  } catch (error) {
+    console.warn('[Konggomul] pending storage write failed during disable', error);
+  } finally {
+    // Keep failed snapshots available on an in-page re-enable for export.
+    // A real page reload still requires exporting failed saves beforehand.
+    if (!lifecycleEnabled && epoch === lifecycleEpoch && !unsavedRoomOwners.size) {
+      roomFilesReady = false;
+      roomFileStoreCache = null;
+      roomFileIndex = null;
+      roomFileRevisions = {};
+    }
+  }
 }
 
 export async function onClean() {
@@ -7386,6 +7457,7 @@ export async function onClean() {
   persistenceEpoch += 1;
   roomLoadSequence += 1;
   cleanInProgress = true;
+  clearPendingVoiceNoteSave();
   cancelPendingInitialization();
   cleanupRuntimeState();
   try {
