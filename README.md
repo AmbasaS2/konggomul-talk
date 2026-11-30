@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.5.12.** Opening Konggomul Talk keeps its default floating window inside the mobile viewport on SillyTavern 1.19.1. Saved window positions are preserved.
+**Current version: 5.5.13.** Opening Konggomul Talk keeps its default floating window inside the mobile viewport on SillyTavern 1.19.1. Saved window positions are preserved.
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.
@@ -68,7 +68,7 @@ Manage the connection API, saved conversation cleanup, and debug logs under **Ex
 
 | Setting | Description |
 |---|---|
-| **Connection Profile (연결 프로필)** | Selects a connection profile saved in Connection Manager. Leave it blank to use the current main API. |
+| **Connection Profile (연결 프로필)** | Selects a connection profile saved in Connection Manager. Opening the settings or accessing the selector refreshes the list; deleted profiles are not kept in the active list. A missing selected profile is retained and never falls back to the main API. Leave it blank to use the current main API. |
 | **Conversation Data Cleanup (대화 데이터 정리)** | Choose **Reset all conversation data** (ordinary, Guest and Group Talk) or **Reset by character** (ordinary rooms of the selected character, including unmatched stored characters). A blank default room is shown without saving an empty file. Voice notes, main RP chats, theme and connection settings are kept. |
 | **🐞 Debug Logs (디버그 로그)** | Shows recent request and error information and lets you copy or clear the logs. |
 
