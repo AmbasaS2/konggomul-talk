@@ -595,6 +595,7 @@ let resumedRoomResetCount = 0;
 let roomStateCharKey = null;
 let roomLoadSequence = 0;
 let generationInFlight = false;
+let ordinaryStartPending = false;
 let activeGenerationTask = null;
 let generationTaskCounter = 0;
 let profileRefreshSequence = 0;
@@ -3159,7 +3160,33 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
   const context = ctx();
   const s = getSettings();
   const selectedBefore = String(s.selectedProfile || '').trim();
+  const assertRequestCurrent = () => {
+    if (generationTask && (generationTask.cancelled || generationTask.controller?.signal?.aborted || !isGenerationStorageContextCurrent(generationTask))) {
+      const error = new Error('Konggomul Talk generation was cancelled or its context changed.');
+      error.name = 'AbortError';
+      throw error;
+    }
+  };
+  // ST generateRaw/quiet do not currently accept an extension-owned abort
+  // signal. Keep the outstanding promise until it settles; never emit ST's
+  // global stop event or launch a replacement request on top of it.
+  const runMainRequest = async (method, args) => {
+    assertRequestCurrent();
+    if (generateWithSelectedProfile.mainPending) throw uiError('error.mainRequestPending');
+    const pending = Promise.resolve().then(() => {
+      assertRequestCurrent();
+      return context[method](args);
+    });
+    generateWithSelectedProfile.mainPending = pending;
+    try { return await pending; }
+    finally {
+      if (generateWithSelectedProfile.mainPending === pending) generateWithSelectedProfile.mainPending = null;
+    }
+  };
+  assertRequestCurrent();
+  if (generateWithSelectedProfile.mainPending) throw uiError('error.mainRequestPending');
   const resolvedProfile = selectedBefore ? await resolveSelectedConnectionProfileFresh() : null;
+  assertRequestCurrent();
   const safeMaxTokens = Math.max(100, Math.min(8000, Number(maxTokens || s.maxTokens || 1000)));
   // Only Group Talk uses one shared reply cap plus modest JSON envelope headroom.
   // Normal Kongtalk/Guest Talk keep their existing dedicated-profile behavior.
@@ -3199,6 +3226,7 @@ ${safePrompt}`;
 
   if (resolvedProfile) {
     const Service = await getConnectionManagerRequestService();
+    assertRequestCurrent();
     if (!Service?.sendRequest) {
       throw uiError('dialog.serviceMissing');
     }
@@ -3270,7 +3298,7 @@ ${safePrompt}`;
       responseLength: groupRawMaxTokens,
     });
     rememberOutgoingPrompt('Main API · generateRaw', presetRequest ? formatKongtalkRequestPreview(presetRequest) : '[System prompt]\n' + String(systemPrompt || '') + '\n\n[Conversation prompt]\n' + safePrompt);
-    const raw = await context.generateRaw({
+    const raw = await runMainRequest('generateRaw', {
       systemPrompt: presetRequest ? '' : systemPrompt,
       prompt: presetRequest || safePrompt,
       responseLength: groupRawMaxTokens,
@@ -3293,7 +3321,7 @@ ${safePrompt}`;
     });
     const quietPrompt = presetRequest ? formatKongtalkRequestPreview(presetRequest) : mergedPrompt;
     rememberOutgoingPrompt('Main API · generateQuietPrompt', quietPrompt);
-    const raw = await context.generateQuietPrompt({ quietPrompt, responseLength: groupRawMaxTokens, maxTokens: groupRawMaxTokens, max_tokens: groupRawMaxTokens, signal: generationTask?.controller?.signal });
+    const raw = await runMainRequest('generateQuietPrompt', { quietPrompt, responseLength: groupRawMaxTokens, maxTokens: groupRawMaxTokens, max_tokens: groupRawMaxTokens, signal: generationTask?.controller?.signal });
     const extracted = options.outputFormat === 'group' ? extractGroupResponse(raw) : extractAssistantText(raw);
     addDebugLog('response.received', `메인 generateQuietPrompt 응답 수신: ${extracted.length}자`, {
       route: 'generateQuietPrompt',
@@ -5380,6 +5408,8 @@ ${declaration}`;
 
 async function createRoomWithModeIntro(modeKey) {
   const mode = migrateModeKey(modeKey);
+  if (!lifecycleEnabled || cleanInProgress || !roomFilesReady) return null;
+  if (mode !== 'kongtalk' && generateWithSelectedProfile.mainPending) { alert(uiText('error.mainRequestPending')); return null; }
   if (generationInFlight) {
     await cancelCurrentGeneration({ persist: true, render: true, announce: false });
   }
@@ -5513,7 +5543,8 @@ function isAbortError(error) {
 
 function isGenerationStorageContextCurrent(task) {
   return !!task
-    && !cleanInProgress
+    && lifecycleEnabled && !cleanInProgress
+    && (task.lifecycleEpoch === undefined || task.lifecycleEpoch === lifecycleEpoch)
     && task.persistenceEpoch === persistenceEpoch
     && roomStateCharKey === task.requestCharKey
     && (isSharedRoomStore(task.requestCharKey) || getCharKey() === task.requestCharKey)
@@ -5563,7 +5594,7 @@ function isStandaloneEllipsisContent(content) {
 }
 
 function removeGenerationLoadingMessages(task) {
-  if (!task?.roomId || !task?.loadingId) return false;
+  if (!task?.roomId || !task?.loadingId || task.requestCharKey !== roomStateCharKey) return false;
   const room = (roomState.rooms || []).find(item => item.id === task.roomId);
   if (!room?.messages) return false;
   const targetId = String(task.loadingId || '');
@@ -5674,10 +5705,17 @@ async function cancelCurrentGeneration({ persist = true, render = true, announce
     generationInFlight = false;
     setComposerBusy(false);
   }
-  if (persist && !cleanInProgress) await saveRooms();
   task.cancelCleanupComplete = true;
+  if (persist && !cleanInProgress) {
+    // Failure is already reported by the persistence layer. Do not strand
+    // navigation or let an old task clean up a new room after cancellation.
+    try { await saveRooms(); } catch { /* retained in the unsaved room cache */ }
+  }
   if (render && runtimeActive) renderMessages();
-  if (announce && runtimeActive) setStatus('생성을 중지했습니다.');
+  if (announce && runtimeActive) {
+    if (generateWithSelectedProfile.mainPending) alert(uiText('error.mainRequestPending'));
+    setStatus('생성을 중지했습니다.');
+  }
 }
 
 
@@ -5892,10 +5930,11 @@ function groupPauseBetweenTurns(task) {
 async function runGroupGeneration({ text = '', continuation = false }) {
   if (groupStartPending || generationInFlight || !lifecycleEnabled || !getSettings().enabled || getRoomMode() !== 'groupTalk') return;
   groupStartPending = true;
+  const startEpoch = lifecycleEpoch;
   let task = null;
   try {
     const initialId = getActiveRoom()?.id;
-    if (!(await checkGroupReferenceBeforeGeneration()) || !lifecycleEnabled || !getSettings().enabled || getActiveRoom()?.id !== initialId) return;
+    if (!(await checkGroupReferenceBeforeGeneration()) || !lifecycleEnabled || cleanInProgress || startEpoch !== lifecycleEpoch || !getSettings().enabled || getActiveRoom()?.id !== initialId) return;
     const room = getActiveRoom();
     if (getGroupParticipants(room).length < 2 || getGroupParticipants(room).length !== room.groupCharacterKeys.length) {
       alert(uiText('group.missing')); return;
@@ -5990,12 +6029,20 @@ async function runGroupGeneration({ text = '', continuation = false }) {
       task.resolveDelivery?.();
       if (activeGenerationTask?.id === task.id) {
         task.removeReaderListener?.();
-        if (task.loadingId && isGenerationStorageContextCurrent(task)) {
-          removeGenerationLoadingMessages(task); await saveRooms(); task.loadingId = '';
+        try {
+          if (task.loadingId && task.requestCharKey === roomStateCharKey && task.persistenceEpoch === persistenceEpoch) {
+            const removed = removeGenerationLoadingMessages(task);
+            task.loadingId = '';
+            if (removed && !cleanInProgress) await saveRooms();
+          }
+        } catch { /* failed data remains in the unsaved cache */ }
+        finally {
+          if (activeGenerationTask?.id === task.id) {
+            activeGenerationTask = null; generationInFlight = false;
+            setComposerBusy(false);
+            if (runtimeActive) renderMessages();
+          }
         }
-        activeGenerationTask = null; generationInFlight = false;
-        setComposerBusy(false);
-        if (runtimeActive) renderMessages();
       }
     }
   }
@@ -6022,7 +6069,8 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
     if (!loaded || roomStateCharKey !== currentCharKey) return;
   }
   if (!activeRoomId || !getActiveRoom()) createRoom(false, 'kongtalk', true);
-  if (!(await checkGuestPersonaBeforeGeneration())) return;
+  const startEpoch = lifecycleEpoch, startOwner = roomStateCharKey, startRp = getCurrentRpSignature();
+  if (!(await checkGuestPersonaBeforeGeneration()) || !lifecycleEnabled || cleanInProgress || startEpoch !== lifecycleEpoch || startOwner !== roomStateCharKey || startRp !== getCurrentRpSignature() || generationInFlight) return;
   const initialRoom = getActiveRoom();
   if (getRoomMode(initialRoom) === 'guestOoc' && !getGuestCharacter(initialRoom)) {
     alert(uiText('dialog.noGuest'));
@@ -6059,9 +6107,11 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
       const quote = pendingQuote && pendingQuote.roomId === activeRoomId && pendingQuote.storeKey === roomStateCharKey
         ? normalizeQuotedReference(pendingQuote) : null;
       await appendMessage('user', text, quote);
+      if (task.cancelled || !isGenerationStorageContextCurrent(task) || activeGenerationTask?.id !== task.id) return;
       pendingQuote = null;
       renderPendingQuote();
     }
+    if (task.cancelled || !isGenerationStorageContextCurrent(task) || activeGenerationTask?.id !== task.id) return;
     setPanelVisible(true);
 
     const room = (roomState.rooms || []).find(item => item.id === task.roomId);
@@ -6072,6 +6122,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
     room.messages.push({ id: task.loadingId, role: 'assistant', content: '...', at: loadingAt, loading: true });
     room.updatedAt = loadingAt;
     await saveRooms();
+    if (task.cancelled || !isGenerationStorageContextCurrent(task) || activeGenerationTask?.id !== task.id) return;
     renderMessages();
     scrollMessagesToBottom();
 
@@ -6131,22 +6182,19 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
       if (task.completed && task.replySucceeded) markCollapsedUnreadReply();
     }
   } finally {
-    if (task.cancelled) {
-      removeGenerationLoadingMessages(task);
-      if (!task.cancelCleanupComplete && !cleanInProgress && task.persistenceEpoch === persistenceEpoch) {
-        await saveRooms();
+    try {
+      if (!task.completed && task.loadingId && task.requestCharKey === roomStateCharKey && task.persistenceEpoch === persistenceEpoch && !task.cancelCleanupComplete) {
+        const removed = removeGenerationLoadingMessages(task);
         task.cancelCleanupComplete = true;
+        if (removed && !cleanInProgress) await saveRooms();
       }
-      if (runtimeActive && task.lifecycleEpoch === lifecycleEpoch) renderMessages();
-    }
-    if (!task.completed && task.loadingId && isGenerationStorageContextCurrent(task)) {
-      const removed = removeGenerationLoadingMessages(task);
-      if (removed && !cleanInProgress) await saveRooms();
-    }
-    if (activeGenerationTask?.id === task.id) {
-      activeGenerationTask = null;
-      generationInFlight = false;
-      setComposerBusy(false);
+    } catch { /* failed data remains in the unsaved cache */ }
+    finally {
+      if (activeGenerationTask?.id === task.id) {
+        activeGenerationTask = null;
+        generationInFlight = false;
+        setComposerBusy(false);
+      }
     }
   }
 }
@@ -6172,14 +6220,22 @@ function canRegenerateAssistantMessage(messageId, room = getActiveRoom()) {
 }
 
 async function regenerateAssistantMessage(messageId) {
+  if (ordinaryStartPending || generationInFlight || !lifecycleEnabled || cleanInProgress || !roomFilesReady) return;
+  if (generateWithSelectedProfile.mainPending) { alert(uiText('error.mainRequestPending')); return; }
+  ordinaryStartPending = true;
+  try { return await runRegenerateAssistantMessage(messageId); }
+  finally { ordinaryStartPending = false; }
+}
+
+async function runRegenerateAssistantMessage(messageId) {
   const currentCharKey = isSharedRoomStore(roomStateCharKey) ? roomStateCharKey : getCharKey();
   if (roomStateCharKey !== currentCharKey) {
     const loaded = await loadRooms({ expectedLifecycleEpoch: lifecycleEpoch, storageKey: currentCharKey });
     if (!loaded || roomStateCharKey !== currentCharKey) return;
   }
   if (generationInFlight) return;
-  const priorRoomId = getActiveRoom()?.id;
-  if (!(await checkGuestPersonaBeforeGeneration()) || priorRoomId !== getActiveRoom()?.id) return;
+  const priorRoomId = getActiveRoom()?.id, startEpoch = lifecycleEpoch, startOwner = roomStateCharKey;
+  if (!(await checkGuestPersonaBeforeGeneration()) || priorRoomId !== getActiveRoom()?.id || startEpoch !== lifecycleEpoch || startOwner !== roomStateCharKey || !lifecycleEnabled || cleanInProgress || generationInFlight) return;
 
   const room = getActiveRoom();
   if (!canRegenerateAssistantMessage(messageId, room)) {
@@ -6222,6 +6278,7 @@ async function regenerateAssistantMessage(messageId) {
     room.messages.push({ id: task.loadingId, role: 'assistant', content: '...', at: loadingAt, loading: true });
     room.updatedAt = loadingAt;
     await saveRooms();
+    if (task.cancelled || !isGenerationStorageContextCurrent(task) || activeGenerationTask?.id !== task.id) return;
     renderMessages();
     scrollMessagesToBottom();
 
@@ -6267,23 +6324,20 @@ async function regenerateAssistantMessage(messageId) {
       if (task.completed && task.replySucceeded) markCollapsedUnreadReply();
     }
   } finally {
-    if (task.cancelled) {
-      removeGenerationLoadingMessages(task);
-      if (!task.cancelCleanupComplete && !cleanInProgress && task.persistenceEpoch === persistenceEpoch) {
-        await saveRooms();
+    try {
+      if (!task.completed && task.loadingId && task.requestCharKey === roomStateCharKey && task.persistenceEpoch === persistenceEpoch && !task.cancelCleanupComplete) {
+        const removed = removeGenerationLoadingMessages(task);
         task.cancelCleanupComplete = true;
+        if (removed && !cleanInProgress) await saveRooms();
       }
-      if (runtimeActive && task.lifecycleEpoch === lifecycleEpoch) renderMessages();
-    }
-    if (!task.completed && task.loadingId && isGenerationStorageContextCurrent(task)) {
-      const removed = removeGenerationLoadingMessages(task);
-      if (removed && !cleanInProgress) await saveRooms();
-    }
-    if (activeGenerationTask?.id === task.id) {
-      activeGenerationTask = null;
-      generationInFlight = false;
-      setComposerBusy(false);
-      if (runtimeActive && task.lifecycleEpoch === lifecycleEpoch) renderMessages();
+    } catch { /* failed data remains in the unsaved cache */ }
+    finally {
+      if (activeGenerationTask?.id === task.id) {
+        activeGenerationTask = null;
+        generationInFlight = false;
+        setComposerBusy(false);
+        if (runtimeActive) renderMessages();
+      }
     }
   }
 }
@@ -6300,12 +6354,22 @@ function handleComposerKeydown(e) {
 }
 
 async function sendCurrentInput() {
+  if (!lifecycleEnabled || cleanInProgress || !roomFilesReady) return;
   const settings = getSettings();
   if (!settings.enabled) { alert(uiText('dialog.disabled')); return; }
+  if (!generationInFlight && generateWithSelectedProfile.mainPending) { alert(uiText('error.mainRequestPending')); return; }
   if (getRoomMode() === 'groupTalk') return sendGroupInput();
   if (generationInFlight) { await cancelCurrentGeneration(); return; }
-  const text = String($('#tua-input').val() || '').trim();
-  await runAssistantGeneration(text ? { text, continuation: false } : { continuation: true });
+  if (ordinaryStartPending) return;
+  ordinaryStartPending = true;
+  try {
+    const text = String($('#tua-input').val() || '').trim();
+    await runAssistantGeneration(text ? { text, continuation: false } : { continuation: true });
+  } catch (error) {
+    console.error('[Konggomul] generation start or storage failed', error);
+  } finally {
+    ordinaryStartPending = false;
+  }
 }
 
 function renderSettings() {
@@ -7206,7 +7270,7 @@ function bindRuntimeEvents() {
         // The room state still belongs to the previous character until the new load
         // completes. Cancel first so loading placeholders are saved only to that
         // previous character and can never be copied into the next one.
-        if (generationInFlight && (isSharedRoomStore(roomStateCharKey) || activeGenerationTask?.requestCharKey !== getCharKey())) {
+        if (generationInFlight && (isSharedRoomStore(roomStateCharKey) || !isGenerationStorageContextCurrent(activeGenerationTask))) {
           await cancelCurrentGeneration({ persist: true, render: false, announce: false });
         }
         if (homeVisible) {
