@@ -3976,12 +3976,11 @@ function getPanelViewportMargin() {
   return 0;
 }
 
-function clampPanelPosition(left, top) {
+function clampPanelPosition(left, top, bounds = getViewportBounds()) {
   const s = getSettings();
   const panel = panelEl;
   if (!panel) return { left, top };
   const rect = panel.getBoundingClientRect();
-  const bounds = getViewportBounds();
   const margin = getPanelViewportMargin();
   const w = Math.min(rect.width || s.panelWidth || PANEL_DEFAULT_WIDTH, Math.max(1, bounds.width - margin * 2));
   const h = Math.min(rect.height || s.panelHeight || PANEL_DEFAULT_HEIGHT, Math.max(1, bounds.height - margin * 2));
@@ -3998,20 +3997,20 @@ function clampPanelPosition(left, top) {
 }
 
 function applyPanelPosition() {
-  if (!panelEl) return;
+  if (!panelEl?.classList.contains('tua-visible')) return;
   const s = getSettings();
-  if (s.panelLeft != null && s.panelTop != null && s.panelLeft !== '' && s.panelTop !== '' && Number.isFinite(Number(s.panelLeft)) && Number.isFinite(Number(s.panelTop))) {
-    const pos = clampPanelPosition(s.panelLeft, s.panelTop);
-    panelEl.style.left = `${pos.left}px`;
-    panelEl.style.top = `${pos.top}px`;
-    panelEl.style.right = 'auto';
-    panelEl.style.bottom = 'auto';
-  } else {
-    panelEl.style.left = 'auto';
-    panelEl.style.top = 'auto';
-    panelEl.style.right = '0px';
-    panelEl.style.bottom = '0px';
-  }
+  const saved = s.panelLeft != null && s.panelTop != null && s.panelLeft !== '' && s.panelTop !== ''
+    && Number.isFinite(Number(s.panelLeft)) && Number.isFinite(Number(s.panelTop));
+  // Anchor to the viewport and use the same clamping as a dragged window.
+  // SillyTavern's transformed root can have a different bottom on mobile.
+  const bounds = getViewportBounds();
+  const left = saved ? s.panelLeft : bounds.left + bounds.width;
+  const top = saved ? s.panelTop : bounds.top + bounds.height;
+  const pos = clampPanelPosition(left, top, bounds);
+  panelEl.style.left = `${pos.left}px`;
+  panelEl.style.top = `${pos.top}px`;
+  panelEl.style.right = 'auto';
+  panelEl.style.bottom = 'auto';
 }
 
 function makePanelDraggable() {
