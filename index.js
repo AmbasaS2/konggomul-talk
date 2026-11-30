@@ -12,7 +12,7 @@ import { countRoomData } from './room-reset.js';
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.5.12';
+const EXTENSION_VERSION = '5.5.13';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -604,7 +604,7 @@ let ordinaryStartPending = false;
 let activeGenerationTask = null;
 let generationTaskCounter = 0;
 let profileRefreshSequence = 0;
-let profileLastAppliedNonemptySequence = 0;
+let profileLastAppliedSequence = 0;
 let panelViewportRepairRaf = null;
 let panelViewportRepairEventsBound = false;
 let lifecycleEnabled = true;
@@ -2704,16 +2704,25 @@ function findCmProfile(value) {
   return getConnectionManagerProfilesRaw().map(normalizeCmProfile).filter(Boolean).find(p => p.id === wanted || p.name === wanted) || null;
 }
 
+// A confirmed empty list is authoritative. null means the host list is
+// unavailable, not that all profiles were deleted.
+function readConnectionProfilesNow(Service = null) {
+  try {
+    const context = ctx();
+    const raw = context?.extensionSettings?.connectionManager?.profiles;
+    if (!Array.isArray(raw)) return null;
+    if (!raw.length) return [];
+    const service = Service || context?.ConnectionManagerRequestService || globalThis.ConnectionManagerRequestService;
+    const profiles = service?.getSupportedProfiles ? service.getSupportedProfiles() : raw;
+    return Array.isArray(profiles) ? profiles.map(normalizeCmProfile).filter(Boolean) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function getSupportedConnectionProfilesForExtension() {
   const Service = await getConnectionManagerRequestService();
-  if (Service?.getSupportedProfiles) {
-    try {
-      return Service.getSupportedProfiles().map(normalizeCmProfile).filter(Boolean);
-    } catch {
-      // fall through
-    }
-  }
-  return getConnectionManagerProfilesRaw().map(normalizeCmProfile).filter(Boolean);
+  return readConnectionProfilesNow(Service);
 }
 
 async function getSavedConnectionProfiles() {
@@ -2729,38 +2738,38 @@ function resolveConnectionProfileName(selected, cached = null) {
   return found?.name || wanted;
 }
 
+function applyConnectionProfileSnapshot(profiles, sequence) {
+  if (!Array.isArray(profiles) || sequence < profileLastAppliedSequence) return false;
+  profileLastAppliedSequence = sequence;
+  const s = getSettings();
+  if (JSON.stringify(s.cachedProfiles || []) !== JSON.stringify(profiles)) s.cachedProfiles = profiles;
+  // This list is derived from ST; no settings persistence is needed here.
+  renderProfileOptions();
+  return true;
+}
+
+function refreshProfileOptionsOnAccess() {
+  if (!lifecycleEnabled || cleanInProgress) return;
+  const sequence = ++profileRefreshSequence;
+  applyConnectionProfileSnapshot(readConnectionProfilesNow(), sequence);
+}
+
 async function resolveSelectedConnectionProfileFresh() {
   const s = getSettings();
   const selected = String(s.selectedProfile || '').trim();
   if (!selected) return null;
 
+  const requestEpoch = lifecycleEpoch;
   const refreshSequence = ++profileRefreshSequence;
   const profiles = await getSavedConnectionProfiles();
-  if (profiles.length) {
-    const shouldApply = refreshSequence >= profileLastAppliedNonemptySequence;
-    if (shouldApply) {
-      profileLastAppliedNonemptySequence = refreshSequence;
-      const beforeCache = JSON.stringify(s.cachedProfiles || []);
-      s.cachedProfiles = profiles;
-      if (beforeCache !== JSON.stringify(s.cachedProfiles)) saveSettings();
-      renderProfileOptions();
-    }
-    const effectiveProfiles = shouldApply
-      ? profiles
-      : (s.cachedProfiles || []).map(normalizeConnectionProfile).filter(Boolean);
-    const found = effectiveProfiles.find(p => p.id === selected || p.name === selected);
-    if (!found) {
-      throw uiError('dialog.profileResolutionFailed', selected);
-    }
-    return found;
-  }
-
-  const cached = (s.cachedProfiles || []).map(normalizeConnectionProfile).filter(Boolean);
-  const foundCached = cached.find(p => p.id === selected || p.name === selected);
-  if (!foundCached) {
+  if (!lifecycleEnabled || cleanInProgress || requestEpoch !== lifecycleEpoch || !Array.isArray(profiles)) {
     throw uiError('dialog.profileResolutionFailed', selected);
   }
-  return foundCached;
+  const applied = applyConnectionProfileSnapshot(profiles, refreshSequence);
+  const effectiveProfiles = applied ? profiles : (s.cachedProfiles || []);
+  const found = effectiveProfiles.find(p => p.id === selected) || effectiveProfiles.find(p => p.name === selected);
+  if (!found) throw uiError('dialog.profileResolutionFailed', selected);
+  return found;
 }
 
 function isProfileResolutionError(error) {
@@ -2855,38 +2864,17 @@ async function refreshProfiles(options = {}) {
   if (!lifecycleEnabled || cleanInProgress) return;
   const requestEpoch = lifecycleEpoch;
   const refreshSequence = ++profileRefreshSequence;
-  const s = getSettings();
   const silent = !!options.silent;
-  const persist = options.persist !== false;
-  const before = JSON.stringify({
-    selectedProfile: s.selectedProfile || '',
-    profileMode: s.profileMode || 'current',
-    cachedProfiles: Array.isArray(s.cachedProfiles) ? s.cachedProfiles : [],
-  });
   try {
     const profiles = await getSavedConnectionProfiles();
     if (!lifecycleEnabled || cleanInProgress || requestEpoch !== lifecycleEpoch) return;
-    if (profiles.length) {
-      if (refreshSequence < profileLastAppliedNonemptySequence) return;
-      profileLastAppliedNonemptySequence = refreshSequence;
-      s.cachedProfiles = profiles;
-    } else if (refreshSequence < profileLastAppliedNonemptySequence) {
-      return;
-    }
-    const after = JSON.stringify({
-      selectedProfile: s.selectedProfile || '',
-      profileMode: s.profileMode || 'current',
-      cachedProfiles: Array.isArray(s.cachedProfiles) ? s.cachedProfiles : [],
-    });
-    if (persist && before !== after) saveSettings();
-    renderProfileOptions({ allowCorrection: false });
+    if (!applyConnectionProfileSnapshot(profiles, refreshSequence)) return;
     if (!silent) setStatus(profiles.length ? `프로필 ${profiles.length}개를 불러왔습니다.` : '사용 가능한 Connection Manager 프로필이 없습니다.');
   } catch (e) {
     if (!silent) setStatus('프로필 목록 불러오기 실패');
     console.warn('[Konggomul] profile list failed', e);
   }
 }
-
 
 const DEBUG_LOG_LIMIT = 50;
 const konggomulDebugLog = [];
@@ -6424,7 +6412,10 @@ function renderSettings() {
   </div>`;
   $('#extensions_settings2').append(html);
   hydrateGlobalSettingsUI({ allowCorrection: false });
-  refreshProfiles({ silent: true, persist: false });
+  refreshProfiles({ silent: true });
+  // Read from ST only on the local settings/selector access, not in the background.
+  $('#tua-settings > .inline-drawer-header').on('click', refreshProfileOptionsOnAccess);
+  $('#tua-setting-profile').on('pointerdown focus', refreshProfileOptionsOnAccess);
   $('#tua-setting-profile').on('change input', readGlobalSettingsUI);
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
   $('#tua-show-debug').on('click', toggleKonggomulDebugDump);
@@ -6481,26 +6472,30 @@ function renderProfileOptions(options = {}) {
   if (!selects.length) return;
   const profiles = (s.cachedProfiles || []).map(normalizeConnectionProfile).filter(Boolean);
   const selected = String(s.selectedProfile || '').trim();
-  const selectedProfile = selected ? profiles.find(p => p.name === selected || p.id === selected) || null : null;
+  const selectedProfile = selected ? (profiles.find(p => p.id === selected) || profiles.find(p => p.name === selected)) : null;
+  const rows = [['', uiText('settings.mainApi'), false]];
+  if (selected && !selectedProfile) {
+    rows.push([selected, uiText('settings.missingProfile', selected), false]);
+  }
+  if (!profiles.length) {
+    rows.push(['', uiText('settings.noProfiles'), true]);
+  } else {
+    for (const p of profiles) rows.push([p.id, p.name, false]);
+  }
+  const value = selectedProfile?.id || selected;
   selects.each(function () {
-    const sel = $(this);
-    sel.empty();
-    sel.append(`<option value="">${uiHtml('settings.mainApi')}</option>`);
-    if (selected && !selectedProfile) {
-      const label = resolveConnectionProfileName(selected, s.cachedProfiles);
-      sel.append(`<option value="${escapeHtml(selected)}">${uiHtml('settings.missingProfile', label)}</option>`);
-    }
-    if (!profiles.length) {
-      sel.append(`<option value="" disabled>${uiHtml('settings.noProfiles')}</option>`);
-    } else {
-      for (const p of profiles) {
-        sel.append(`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`);
-      }
-    }
-    sel.val(selectedProfile?.id || selected);
+    const unchanged = this.options.length === rows.length && rows.every(([id, label, disabled], index) => {
+      const option = this.options[index];
+      return option.value === id && option.text === label && option.disabled === disabled;
+    });
+    if (!unchanged) this.replaceChildren(...rows.map(([id, label, disabled]) => {
+      const option = new Option(label, id);
+      option.disabled = disabled;
+      return option;
+    }));
+    if (this.value !== value) this.value = value;
   });
 }
-
 
 function readPanelSettingsUI() {
   const s = getSettings();
