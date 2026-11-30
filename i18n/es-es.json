@@ -264,5 +264,15 @@
   "konggomul.group.importWrong": "Este archivo no es una copia de chat grupal.",
   "konggomul.group.parseFailed": "No se pudo extraer una conversación con hablantes numerados. No se realizó ninguna solicitud adicional a la IA.",
   "konggomul.group.modeLocked": "El chat grupal mantiene su modo. Edita los participantes en los ajustes del grupo.",
-  "konggomul.group.delivering": "Recibiendo respuestas · envía un mensaje para intervenir o envía vacío para detener"
+  "konggomul.group.delivering": "Recibiendo respuestas · envía un mensaje para intervenir o envía vacío para detener",
+  "konggomul.error.unexpected": "Se produjo un error inesperado. Consulta la consola del navegador para más detalles.",
+  "konggomul.error.http": "Error HTTP {0}. Consulta la consola del navegador para más detalles.",
+  "konggomul.error.invalidData": "No se pudieron leer los datos en el formato esperado. Consulta la consola del navegador para más detalles.",
+  "konggomul.error.storageConflict": "Los datos de conversación entran en conflicto con otro dispositivo o con una configuración anterior. Exporta las conversaciones sin guardar, comprueba el otro dispositivo y recarga antes de volver a intentarlo.",
+  "konggomul.error.storageInvalid": "Los datos de almacenamiento de conversaciones no existen o no son válidos. Conserva los archivos y ajustes existentes y consulta la consola del navegador antes de restablecerlos.",
+  "konggomul.error.unsavedChanges": "Hay cambios en las salas que aún no se han guardado.",
+  "konggomul.error.generationUnavailable": "La función de generación de SillyTavern no está disponible.",
+  "konggomul.group.operationFailed": "Error en una operación de chat grupal: {0}",
+  "konggomul.group.exportFailed": "Error al exportar el chat grupal: {0}",
+  "konggomul.group.importFailed": "Error al importar el chat grupal: {0}"
 }

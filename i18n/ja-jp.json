@@ -264,5 +264,15 @@
   "konggomul.group.importWrong": "グループトークのバックアップではありません。",
   "konggomul.group.parseFailed": "話者番号付きの会話を応答から読み取れませんでした。追加のAIリクエストは行っていません。",
   "konggomul.group.modeLocked": "グループトークのモードは変更できません。設定から参加者を編集してください。",
-  "konggomul.group.delivering": "応答を受信中・新しいメッセージで割り込み／空送信で停止"
+  "konggomul.group.delivering": "応答を受信中・新しいメッセージで割り込み／空送信で停止",
+  "konggomul.error.unexpected": "予期しないエラーが発生しました。詳細はブラウザーのコンソールを確認してください。",
+  "konggomul.error.http": "HTTP {0} エラーです。詳細はブラウザーのコンソールを確認してください。",
+  "konggomul.error.invalidData": "想定された形式でデータを読み取れませんでした。詳細はブラウザーのコンソールを確認してください。",
+  "konggomul.error.storageConflict": "別の端末または古い設定と会話データが競合しています。未保存の会話をエクスポートし、別の端末を確認してから再読み込みして再試行してください。",
+  "konggomul.error.storageInvalid": "会話の保存データが存在しないか無効です。既存のファイルと設定を保持し、リセット前にブラウザーのコンソールを確認してください。",
+  "konggomul.error.unsavedChanges": "未保存のルーム変更があります。",
+  "konggomul.error.generationUnavailable": "SillyTavern の生成機能を利用できません。",
+  "konggomul.group.operationFailed": "グループトークの操作に失敗しました：{0}",
+  "konggomul.group.exportFailed": "グループトークのエクスポートに失敗しました：{0}",
+  "konggomul.group.importFailed": "グループトークのインポートに失敗しました：{0}"
 }
