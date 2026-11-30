@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.5.11.**
+**Current version: 5.5.12.** Opening Konggomul Talk keeps its default floating window inside the mobile viewport on SillyTavern 1.19.1. Saved window positions are preserved.
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.
@@ -370,7 +370,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## 📥 설치 및 처음 사용하기
 
-**현재 버전: 5.5.11.**
+**현재 버전: 5.5.12.** SillyTavern 1.19.1의 모바일 화면에서 기본 플로팅 창이 보이도록 수정했습니다. 사용자가 지정한 위치는 유지됩니다.
 
 **5.5.11 안정성 안내:** 기존의 소유자가 명확한 저장 키는 유지하고, 새 캐릭터의 손실성 아바타 키는 원본 식별자로 분리합니다. 소유자가 불명확한 과거 파일은 합치거나 삭제하지 않습니다. 대화 데이터 정리 → 캐릭터별 초기화 → 내보내기에서 파일을 확인한 뒤 해당 캐릭터에 수동 복원하세요. 지원 브라우저의 동일 출처 탭은 Web Locks로 저장을 직렬화하고 revision과 고유 쓰기 ID를 함께 확인합니다. 서버 파일 API에 기기 간 원자적 조건부 쓰기가 없으므로 서로 다른 기기의 동시 편집·초기화는 피하세요. 메인 API 취소는 화면에서 응답을 폐기하고 기존 요청 종료까지 콩고물톡의 새 요청을 막으며 본채팅을 중단하지 않습니다. 말투 메모는 묶어서 저장하고 입력 종료·방 전환·비활성화 시 마지막 변경을 저장합니다. 저장 실패 시 메모리에 남기고 비활성화할 때 검증된 복구 백업을 시도하나, 서버가 불통이면 새로고침 시 미저장 데이터가 유실될 수 있습니다.
 

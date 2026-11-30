@@ -191,9 +191,17 @@ test('voice note edits coalesce and flush exactly once; guest notes remain separ
 });
 
 test('default panel position is bottom-right; explicit zero remains valid',()=>{
-  const f=fixture(['applyPanelPosition'],"const panelEl={style:{}},settings={panelLeft:null,panelTop:null},getSettings=()=>settings,clampPanelPosition=(left,top)=>({left,top});",'{applyPanelPosition,panelEl,settings}');
-  f.applyPanelPosition();assert.equal(f.panelEl.style.right,'0px');assert.equal(f.panelEl.style.bottom,'0px');
+  const f=fixture(['clampPanelPosition','applyPanelPosition'], [
+    "const panelEl={style:{},classList:{contains:()=>true},getBoundingClientRect:()=>({width:300,height:400})};",
+    "const settings={panelLeft:null,panelTop:null},viewport={width:390,left:0,height:780,top:0};",
+    "const getViewportBounds=()=>viewport,getSettings=()=>settings,getPanelViewportMargin=()=>0;",
+  ].join('\n'),'{applyPanelPosition,panelEl,settings,viewport}');
+  f.applyPanelPosition();assert.equal(f.panelEl.style.left,'90px');assert.equal(f.panelEl.style.top,'380px');
+  f.viewport.top=20;f.viewport.height=490;
+  f.applyPanelPosition();assert.equal(f.panelEl.style.top,'110px');
+  f.viewport.top=0;
   f.settings.panelLeft=0;f.settings.panelTop=0;f.applyPanelPosition();assert.equal(f.panelEl.style.left,'0px');assert.equal(f.panelEl.style.top,'0px');
+  assert.equal(f.panelEl.style.bottom,'auto');
 });
 
 test('failed persistence during disable still clears initialization and preserves unsaved cache',async()=>{
