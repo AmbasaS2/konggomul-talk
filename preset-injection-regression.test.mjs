@@ -16,7 +16,7 @@ const request = extract("async function generateWithSelectedProfile(", "\n\n\nfu
 const tails = extract("function appendTailToMessages(", "\nasync function refreshProfiles(");
 const create = new Function('deps', helpers + '\n' + tails + '\n' + request + `
   const {ctx, getSettings, resolveSelectedConnectionProfileFresh, getGlobalGroupSettings,
-    getActiveRoom, getSpeakerName, getUserName, textOnlyTail, addDebugLog, uiText,
+    getActiveRoom, getSpeakerName, getUserName, textOnlyTail, addDebugLog, uiText, uiError,
     getConnectionManagerRequestService, getEffectiveProfileMaxTokens, setStatus,
     rememberOutgoingPrompt, extractGroupResponse, extractAssistantText,
     AbortController, setTimeout, clearTimeout} = deps;
@@ -61,7 +61,7 @@ function fixture({dedicated = false, enabled = true, groupEnabled = false, quiet
     resolveSelectedConnectionProfileFresh:async()=>profile,
     getGlobalGroupSettings:()=>({includePreset:groupEnabled}),
     getActiveRoom:()=>({groupBinding:{name:'Bound persona'}}), getSpeakerName:()=>roomSpeaker, getUserName:()=>'Persona',
-    textOnlyTail:tail=>tail+' PLAIN ONLY',addDebugLog:(...args)=>logs.push(args),uiText:x=>x,
+    textOnlyTail:tail=>tail+' PLAIN ONLY',addDebugLog:(...args)=>logs.push(args),uiText:x=>x,uiError:key=>new Error(key),
     getConnectionManagerRequestService:async()=>service,
     getEffectiveProfileMaxTokens:n=>({requested:n,effective:8000,multiplier:8000/n}),
     setStatus:()=>{},rememberOutgoingPrompt:(...args)=>previews.push(args),

@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, readRoomSnapshot, wri
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.5.9
+ * 🐕 콩고물 톡 v5.5.10
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.5.9';
+const EXTENSION_VERSION = '5.5.10';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -287,13 +287,63 @@ const UI_ENGLISH = Object.freeze({
   "guest.missing": "Missing guest",
   "dialog.deleteBusy": "Stop generating before deleting the room.",
   "dialog.unmatchedSaved": "Unmatched saved data",
-  "dialog.profileResolutionFailed": "Could not verify connection profile: {0}"
+  "dialog.profileResolutionFailed": "Could not verify connection profile: {0}",
+  "error.unexpected": "An unexpected error occurred. See the browser console for details.",
+  "error.http": "HTTP {0}. See the browser console for details.",
+  "error.invalidData": "The data could not be read in the expected format. See the browser console for details.",
+  "error.storageConflict": "Conversation data conflicts with another device or older settings. Export unsaved chats, check the other device and reload before retrying.",
+  "error.storageInvalid": "Conversation storage data is missing or invalid. Keep the existing files and settings; check the browser console before resetting.",
+  "error.unsavedChanges": "Some room changes have not been saved.",
+  "error.generationUnavailable": "SillyTavern's generation function is unavailable.",
+  "group.operationFailed": "Group Talk operation failed: {0}",
+  "group.exportFailed": "Group Talk export failed: {0}",
+  "group.importFailed": "Group Talk import failed: {0}"
 });
 function uiText(key, ...values) {
   const fallback = UI_ENGLISH[key] ?? key;
   let text = fallback;
   try { text = ctx()?.translate?.(fallback, 'konggomul.' + key) || fallback; } catch { /* use English fallback */ }
   return String(text).replace(/\{(\d+)\}/g, (token, index) => values[Number(index)] ?? token);
+}
+// Keep error diagnostics separate from UI copy. Mark extension-authored errors
+// with their translation key instead of reinterpreting already localized text.
+const UI_ERROR_TAG = Symbol('konggomul UI error');
+function uiError(key, ...values) {
+  const error = new Error(uiText(key, ...values));
+  error[UI_ERROR_TAG] = { key, values };
+  return error;
+}
+function uiErrorDetail(error) {
+  let detail = error;
+  for (let i = 0; i < 4; i++) {
+    const localized = detail?.[UI_ERROR_TAG];
+    if (localized && Object.hasOwn(UI_ENGLISH, localized.key)) {
+      return uiText(localized.key, ...localized.values);
+    }
+    if (!detail?.cause || detail.cause === detail) break;
+    detail = detail.cause;
+  }
+  // The original error (including server/provider details) remains available
+  // for troubleshooting; never inject its unlocalized text into a UI notice.
+  console.warn('[Konggomul] UI error detail', error);
+  const message = String(detail?.message || detail || '');
+  // These prefixes are the extension's own file-storage diagnostics, not
+  // translated provider messages. Preserve the existing recovery guidance.
+  if (/^(?:Room (?:file conflicts with (?:later )?legacy settings|data changed on another device|changed on another device)|The room file index changed on another device|Legacy settings (?:changed after room-file migration|and stored room file differ)|Unindexed legacy room owners)/.test(message)) {
+    return uiText('error.storageConflict');
+  }
+  if (/^(?:A room deletion is still pending|An earlier deletion is pending)/.test(message)) {
+    return uiText('dialog.cleanupPending');
+  }
+  if (/^(?:Legacy conversation recovery data is invalid|Room storage index (?:is missing|was unexpectedly deleted|is unavailable)|Old settings still contain room data|Missing original room migration backup|Missing Konggomul room file|Stored room data is not valid JSON|Invalid Konggomul room storage index|Invalid or mismatched room snapshot|Duplicate old and new room files|Legacy room backup is missing or invalid)/.test(message)) {
+    return uiText('error.storageInvalid');
+  }
+  const status = Number(detail?.status ?? detail?.statusCode ?? detail?.response?.status ??
+    message.match(/\bHTTP\s+([45]\d{2})\b/i)?.[1] ??
+    message.match(/^(?:Room file request failed|Could not delete room file|Could not read stored room data|Could not verify reset settings) \(([45]\d{2})(?:,|\))/)?.[1]);
+  if (Number.isInteger(status) && status >= 400 && status <= 599) return uiText('error.http', status);
+  if (detail?.name === 'SyntaxError') return uiText('error.invalidData');
+  return uiText('error.unexpected');
 }
 function uiHtml(key, ...values) { return escapeHtml(uiText(key, ...values)); }
 function modeUiLabel(key) { return uiText('mode.' + migrateModeKey(key)); }
@@ -1521,13 +1571,13 @@ async function persistRoomSnapshot(charKey, data, saveEpoch = persistenceEpoch) 
         roomFileStoreCache[charKey] = JSON.parse(JSON.stringify(snapshot));
         unsavedRoomOwners.add(charKey);
         console.error('[Konggomul] separate room file save failed; unsaved history stays in memory', error);
-        alert(uiText('dialog.storageWriteFailed', String(error?.message || error)));
+        alert(uiText('dialog.storageWriteFailed', uiErrorDetail(error)));
         throw error;
       }
     } else {
       // In particular, old legacy-recovery mode must no longer append chats
       // to settings.json. The existing copy remains readable for export.
-      throw new Error(uiText('dialog.storageRecoveryMode'));
+      throw uiError('dialog.storageRecoveryMode');
     }
     if (!cleanInProgress && saveEpoch === persistenceEpoch && roomStateCharKey === charKey && (isSharedRoomStore(charKey) || getCharKey() === charKey)) {
       roomState = snapshot;
@@ -2364,7 +2414,7 @@ Now stop the active RP and answer as the alternate modern ${characterName}. Keep
 async function buildGuestOocSystemPrompt(currentUserText = '', finalInstruction = '', includeSentenceCount = true) {
   const room = getActiveRoom();
   const guest = getGuestCharacter(room);
-  if (!guest) throw new Error(uiText('dialog.noGuest'));
+  if (!guest) throw uiError('dialog.noGuest');
   const settings = getSettings();
   const guestName = getCharName(guest);
   const rpName = getCharName(getCurrentCharacter());
@@ -2603,7 +2653,7 @@ async function resolveSelectedConnectionProfileFresh() {
       : (s.cachedProfiles || []).map(normalizeConnectionProfile).filter(Boolean);
     const found = effectiveProfiles.find(p => p.id === selected || p.name === selected);
     if (!found) {
-      throw new Error(uiText('dialog.profileResolutionFailed', selected));
+      throw uiError('dialog.profileResolutionFailed', selected);
     }
     return found;
   }
@@ -2611,7 +2661,7 @@ async function resolveSelectedConnectionProfileFresh() {
   const cached = (s.cachedProfiles || []).map(normalizeConnectionProfile).filter(Boolean);
   const foundCached = cached.find(p => p.id === selected || p.name === selected);
   if (!foundCached) {
-    throw new Error(uiText('dialog.profileResolutionFailed', selected));
+    throw uiError('dialog.profileResolutionFailed', selected);
   }
   return foundCached;
 }
@@ -3053,13 +3103,13 @@ CURRENT KONGGOMUL TALK CONVERSATION:
 ${safePrompt}`;
 
   if (selectedBefore && !resolvedProfile) {
-    throw new Error(uiText('dialog.profileMissing'));
+    throw uiError('dialog.profileMissing');
   }
 
   if (resolvedProfile) {
     const Service = await getConnectionManagerRequestService();
     if (!Service?.sendRequest) {
-      throw new Error(uiText('dialog.serviceMissing'));
+      throw uiError('dialog.serviceMissing');
     }
 
     const profile = resolvedProfile;
@@ -3161,7 +3211,7 @@ ${safePrompt}`;
     });
     return extracted;
   }
-  throw new Error('SillyTavern generation function not found.');
+  throw uiError('error.generationUnavailable');
 }
 
 
@@ -3371,7 +3421,7 @@ async function buildGroupTalkSystemPrompt(userText, participants, room = getActi
 async function generateGroupCompletion(userText, task) {
   const room = getActiveRoom();
   const participants = getGroupParticipants(room);
-  if (participants.length < 2 || participants.length !== room.groupCharacterKeys.length) throw new Error(uiText('group.missing'));
+  if (participants.length < 2 || participants.length !== room.groupCharacterKeys.length) throw uiError('group.missing');
   const globalGroup = getGlobalGroupSettings();
   const history = getGroupHistory(room.messages, globalGroup.memoryMessages, userText);
   const userName = room.groupBinding?.name || getUserName();
@@ -3396,7 +3446,7 @@ async function generateGroupCompletion(userText, task) {
     'Return only the numbered group messages JSON. Keep every complete speaking turn together.', task, { outputFormat: 'group', generationType: userText ? 'normal' : 'continue' });
   assertGroupTaskCurrent(task);
   const turns = parseGroupCompletion(raw, participants);
-  if (!turns.length) throw new Error(uiText('group.parseFailed'));
+  if (!turns.length) throw uiError('group.parseFailed');
   return turns;
 }
 
@@ -4082,7 +4132,7 @@ function renderGuestCharacterPicker() {
       await createGuestOocRoom(key);
     } catch (error) {
       console.error('[Konggomul] guest room creation failed', error);
-      alert(uiText('dialog.guestCreateFailed', String(error?.message || error)));
+      alert(uiText('dialog.guestCreateFailed', uiErrorDetail(error)));
       picker.find('button').prop('disabled', false);
     }
   });
@@ -4093,10 +4143,10 @@ function renderGuestCharacterPicker() {
 
 async function createGuestOocRoom(characterKey) {
   const selected = getInstalledGuestCharacters().find(item => item.key === characterKey);
-  if (!selected) throw new Error(uiText('dialog.missingGuest'));
+  if (!selected) throw uiError('dialog.missingGuest');
   if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
   const loaded = await loadRooms({ storageKey: GUEST_ROOM_STORE_KEY, skipRender: true });
-  if (!loaded) throw new Error(uiText('dialog.guestStoreFailed'));
+  if (!loaded) throw uiError('dialog.guestStoreFailed');
   const room = createRoom(false, 'guestOoc', false);
   room.guestCharacterKey = selected.key;
   room.guestCharacterName = selected.name;
@@ -4193,7 +4243,7 @@ function renderGroupCharacterPicker(editRoom = null) {
       }
     } catch (error) {
       console.error('[Konggomul] group picker failed', error);
-      alert(String(error?.message || error));
+      alert(uiText('group.operationFailed', uiErrorDetail(error)));
       button.prop('disabled', false);
     }
   });
@@ -4208,10 +4258,10 @@ function renderGroupCharacterPicker(editRoom = null) {
 async function createGroupTalkRoom(name, keys, options) {
   const installed = getInstalledGuestCharacters();
   const chosen = [...new Set(keys)].filter(key => installed.some(character => character.key === key));
-  if (chosen.length < 2 || chosen.length !== new Set(keys).size) throw new Error(uiText('group.missing'));
+  if (chosen.length < 2 || chosen.length !== new Set(keys).size) throw uiError('group.missing');
   if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
   const loaded = await loadRooms({ storageKey: GROUP_ROOM_STORE_KEY, skipRender: true });
-  if (!loaded) throw new Error(uiText('group.storeFailed'));
+  if (!loaded) throw uiError('group.storeFailed');
   const room = createRoom(false, 'groupTalk', false);
   Object.assign(room, groupRoomFields({
     groupCharacterKeys: chosen, groupOptions: {
@@ -4275,7 +4325,7 @@ async function linkGroupToCurrentRp() {
     room.groupSeenContext = groupContextKey();
     await refreshGroupReferenceSnapshot(room);
     room.updatedAt = Date.now(); await saveRooms(); hydrateGroupPanelOptions();
-  } catch (error) { alert(uiText('dialog.restoreError', String(error?.message || error))); }
+  } catch (error) { alert(uiText('dialog.restoreError', uiErrorDetail(error))); }
 }
 
 async function unlinkGroupRp() {
@@ -4368,7 +4418,7 @@ function exportCurrentCharacterRooms() {
 
 function normalizeImportedRoomState(raw) {
   const imported = raw?.data && Array.isArray(raw.data.rooms) ? raw.data : raw;
-  if (!imported || !Array.isArray(imported.rooms)) throw new Error(uiText('dialog.invalidBackup'));
+  if (!imported || !Array.isArray(imported.rooms)) throw uiError('dialog.invalidBackup');
   const next = {
     rooms: imported.rooms.map(room => ({
       id: String(room.id || ('room_' + Date.now() + '_' + Math.random().toString(16).slice(2))),
@@ -4421,7 +4471,7 @@ function importCurrentCharacterRooms(e) {
   reader.onload = async () => {
     try {
       const parsed = JSON.parse(String(reader.result || '{}'));
-      if (parsed.scope === 'guestOoc' || parsed.scope === 'groupTalk') throw new Error(uiText('dialog.guestBackupWrong'));
+      if (parsed.scope === 'guestOoc' || parsed.scope === 'groupTalk') throw uiError('dialog.guestBackupWrong');
       if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
       const imported = normalizeImportedRoomState(parsed);
       imported.rooms = imported.rooms.filter(room => getRoomMode(room) !== 'guestOoc');
@@ -4444,7 +4494,7 @@ function importCurrentCharacterRooms(e) {
       setStatus('현재 캐릭터 대화를 가져왔습니다.');
     } catch (err) {
       console.error('[Konggomul] import failed', err);
-      alert(uiText('dialog.mainImportFailed', String(err.message || err)));
+      alert(uiText('dialog.mainImportFailed', uiErrorDetail(err)));
     } finally {
       input.value = '';
     }
@@ -4492,7 +4542,7 @@ function importGuestRooms(event) {
   reader.onload = async () => {
     try {
       const parsed = JSON.parse(String(reader.result || '{}'));
-      if (parsed.scope !== 'guestOoc' || !Array.isArray(parsed.data?.rooms)) throw new Error(uiText('dialog.invalidGuestBackup'));
+      if (parsed.scope !== 'guestOoc' || !Array.isArray(parsed.data?.rooms)) throw uiError('dialog.invalidGuestBackup');
       if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
       const imported = normalizeImportedRoomState(parsed);
       imported.rooms = imported.rooms.filter(room => getRoomMode(room) === 'guestOoc' && room.guestCharacterKey);
@@ -4518,7 +4568,7 @@ function importGuestRooms(event) {
       renderAll();
     } catch (error) {
       console.error('[Konggomul] guest import failed', error);
-      alert(uiText('dialog.guestImportFailed', String(error?.message || error)));
+      alert(uiText('dialog.guestImportFailed', uiErrorDetail(error)));
     } finally {
       input.value = '';
     }
@@ -4585,10 +4635,10 @@ async function finalizePendingRoomDeletions(index) {
 
 async function deleteStoredRoomOwners(ownerKeys) {
   if (!roomFilesReady || !roomFileIndex || cleanInProgress || !lifecycleEnabled) {
-    throw new Error(uiText(cleanInProgress ? 'dialog.cleanupPending' : 'dialog.cleanupUnavailable'));
+    throw uiError(cleanInProgress ? 'dialog.cleanupPending' : 'dialog.cleanupUnavailable');
   }
-  if (unsavedRoomOwners.size) throw new Error(uiText('dialog.storageWriteFailed', 'Unsaved room changes'));
-  if (generationInFlight || groupStartPending) throw new Error(uiText('dialog.cleanupBusy'));
+  if (unsavedRoomOwners.size) throw uiError('dialog.storageWriteFailed', uiText('error.unsavedChanges'));
+  if (generationInFlight || groupStartPending) throw uiError('dialog.cleanupBusy');
   await roomSaveQueue;
   const index = await readRoomIndex(ctx());
   if (!index) {
@@ -4672,7 +4722,7 @@ function exportGroupRooms() {
     document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
   } catch (error) {
     console.error('[Konggomul] group export failed', error);
-    alert(String(error?.message || error));
+    alert(uiText('group.exportFailed', uiErrorDetail(error)));
   }
 }
 
@@ -4685,7 +4735,7 @@ function importGroupRooms(event) {
   reader.onload = async () => {
     try {
       const parsed = JSON.parse(String(reader.result || '{}'));
-      if (parsed.scope !== 'groupTalk' || !Array.isArray(parsed.data?.rooms)) throw new Error(uiText('group.importWrong'));
+      if (parsed.scope !== 'groupTalk' || !Array.isArray(parsed.data?.rooms)) throw uiError('group.importWrong');
       if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
       const imported = normalizeImportedRoomState(parsed);
       imported.rooms = imported.rooms.filter(room => getRoomMode(room) === 'groupTalk' && room.groupCharacterKeys?.length >= 2);
@@ -4700,7 +4750,7 @@ function importGroupRooms(event) {
       renderAll();
     } catch (error) {
       console.error('[Konggomul] group import failed', error);
-      alert(String(error?.message || error));
+      alert(uiText('group.importFailed', uiErrorDetail(error)));
     } finally { input.value = ''; }
   };
   reader.readAsText(file);
@@ -4751,7 +4801,7 @@ async function resetAllRoomsForCurrentCharacter() {
 }
 
 function cleanupFailureMessage(error) {
-  const detail = String(error?.message || error);
+  const detail = uiErrorDetail(error);
   return error?.resetPending
     ? uiText('dialog.cleanupPaused', detail)
     : uiText('dialog.cleanupFailure', detail);
@@ -4916,7 +4966,7 @@ async function runBulkConversationCleanup(scope) {
 
 async function openConversationDataCleanupMenu() {
   if (unsavedRoomOwners.size) {
-    alert(uiText('dialog.storageWriteFailed', 'Unsaved room changes'));
+    alert(uiText('dialog.storageWriteFailed', uiText('error.unsavedChanges')));
     return;
   }
   if (!roomFilesReady || !roomFileIndex) {
@@ -5279,7 +5329,7 @@ async function createRoomWithModeIntro(modeKey) {
     } else {
       const currentRoom = (roomState.rooms || []).find(item => item.id === task.roomId);
       const msg = currentRoom?.messages?.find(m => m.id === loadingId);
-      if (msg) { msg.content = uiText('dialog.restoreError', e.message || e); msg.loading = false; msg.error = true; }
+      if (msg) { msg.content = uiText('dialog.restoreError', uiErrorDetail(e)); msg.loading = false; msg.error = true; }
       if (currentRoom) currentRoom.updatedAt = Date.now();
       task.completed = true;
       task.loadingId = '';
@@ -5793,14 +5843,14 @@ async function runGroupGeneration({ text = '', continuation = false }) {
       if (message) {
         markMessageDeleted(task.loadingId);
         message.id = 'msg_group_error_' + task.id + '_' + Date.now();
-        message.content = uiText('dialog.restoreError', String(error?.message || error));
+        message.content = uiText('dialog.restoreError', uiErrorDetail(error));
         message.loading = false; message.error = true; task.loadingId = '';
         current.updatedAt = Date.now();
       }
       addDebugLog('group.error', 'Group Talk request failed.', { error: String(error?.message || error) });
       await saveRooms(); renderMessages();
     } else if (!task && !isAbortError(error)) {
-      alert(uiText('dialog.restoreError', String(error?.message || error)));
+      alert(uiText('dialog.restoreError', uiErrorDetail(error)));
     }
   } finally {
     if (!task) groupStartPending = false;
@@ -5931,7 +5981,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
         const doneAt = Date.now();
         const oldLoadingId = String(task.loadingId || '');
         msg.id = 'msg_' + doneAt + '_' + Math.random().toString(16).slice(2);
-        msg.content = uiText('dialog.restoreError', e.message || e);
+        msg.content = uiText('dialog.restoreError', uiErrorDetail(e));
         msg.loading = false;
         msg.error = true;
         msg.at = doneAt;
@@ -6077,7 +6127,7 @@ async function regenerateAssistantMessage(messageId) {
       task.loadingId = '';
       addDebugLog('generation.regenerate.error', '답변 다시 생성 실패', { error: String(error?.message || error), stack: String(error?.stack || '') });
       console.error('[Konggomul] regeneration failed', error);
-      alert(uiText('dialog.regenerateFailed', error.message || error));
+      alert(uiText('dialog.regenerateFailed', uiErrorDetail(error)));
     }
 
     if (!task.cancelled && isGenerationStorageContextCurrent(task) && task.persistenceEpoch === persistenceEpoch) {
@@ -7176,9 +7226,9 @@ function reportRoomMigrationError(error) {
   if (roomMigrationErrorShown) return;
   roomMigrationErrorShown = true;
   if (error?.name === 'KonggomulResetResumeError') {
-    alert(uiText('dialog.cleanupResumeFailed', String(error?.message || error)));
+    alert(uiText('dialog.cleanupResumeFailed', uiErrorDetail(error)));
   } else {
-    alert(uiText('dialog.storageInitFailed', String(error?.message || error)));
+    alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
   }
 }
 

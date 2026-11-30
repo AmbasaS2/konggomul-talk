@@ -264,5 +264,15 @@
   "konggomul.group.importWrong": "这不是群聊备份文件。",
   "konggomul.group.parseFailed": "无法从回复中读取带有说话者编号的对话。没有额外调用AI。",
   "konggomul.group.modeLocked": "群聊不能切换模式。请在群聊设置中编辑参与者。",
-  "konggomul.group.delivering": "回复到达中 · 发送新消息可插话／空发送可停止"
+  "konggomul.group.delivering": "回复到达中 · 发送新消息可插话／空发送可停止",
+  "konggomul.error.unexpected": "发生意外错误。请在浏览器控制台中查看详情。",
+  "konggomul.error.http": "HTTP {0} 错误。请在浏览器控制台中查看详情。",
+  "konggomul.error.invalidData": "无法按预期格式读取数据。请在浏览器控制台中查看详情。",
+  "konggomul.error.storageConflict": "会话数据与其他设备或旧设置冲突。请先导出未保存的对话，检查其他设备，然后刷新并重试。",
+  "konggomul.error.storageInvalid": "会话存储数据缺失或无效。请保留现有文件和设置，并在重置前检查浏览器控制台。",
+  "konggomul.error.unsavedChanges": "部分聊天室更改尚未保存。",
+  "konggomul.error.generationUnavailable": "SillyTavern 的生成功能不可用。",
+  "konggomul.group.operationFailed": "群聊操作失败：{0}",
+  "konggomul.group.exportFailed": "群聊导出失败：{0}",
+  "konggomul.group.importFailed": "群聊导入失败：{0}"
 }

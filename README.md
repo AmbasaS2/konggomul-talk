@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.5.9.**
+**Current version: 5.5.10.**
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.
@@ -57,7 +57,7 @@ The Home screen does not create a separate room or duplicate chat data. Home and
 
 Konggomul Talk automatically follows the **SillyTavern UI language**. No separate language selector is needed.
 
-- Localized interface: **English, Korean, Japanese, Simplified Chinese, Traditional Chinese, and Spanish**. Other SillyTavern locales fall back to English.
+- Localized interface: **English, Korean, Japanese, Simplified Chinese, Traditional Chinese, and Spanish**. Other SillyTavern locales fall back to English. Error notices also follow the UI locale; original diagnostic details remain in the browser console.
 - This applies to extension settings, room and mode controls, the Guest Talk picker, tooltips, and confirmation/error dialogs.
 - **Output language is separate**: the Korean / English / English–Korean bilingual options for AI replies work as before. An optional **Auto (SillyTavern UI language)** setting is also available. Character cards, role prompts, and saved conversations are not translated.
 - Existing room names that users previously created are kept as-is.
@@ -368,7 +368,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## 📥 설치 및 처음 사용하기
 
-**현재 버전: 5.5.9.**
+**현재 버전: 5.5.10.**
 
 1. SillyTavern의 **확장 프로그램 → 확장 설치** 메뉴를 엽니다. 버전에 따라 확장 관리 메뉴 안에 있을 수 있습니다.
 2. `https://github.com/AmbasaS2/konggomul-talk`을 붙여넣어 설치하고 새로고침합니다.
@@ -412,7 +412,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 콩고물 톡은 **SillyTavern에서 선택한 UI 언어를 자동으로 따라갑니다.** 콩톡에 별도 언어 선택기는 없습니다.
 
-- 화면 지원 언어: **영어·한국어·일본어·중국어 간체·중국어 번체·스페인어**. 그 외 SillyTavern 언어에서는 영어로 표시됩니다.
+- 화면 지원 언어: **영어·한국어·일본어·중국어 간체·중국어 번체·스페인어**. 그 외 SillyTavern 언어에서는 영어로 표시됩니다. 오류 안내도 화면 언어를 따르며, 원본 오류 정보는 브라우저 콘솔에서 확인할 수 있습니다.
 - 확장 설정, 대화방·모드 관리, 게스트톡 캐릭터 선택, 버튼 설명, 확인·오류 창에 적용됩니다.
 - **AI 답변 언어는 별개의 설정**입니다. 기존 한국어·영어·영한 병기 옵션은 그대로 유지되고, 원하는 사람만 **자동(실리태번 UI 언어)**을 선택할 수 있습니다. 또한 캐릭터 시트·역할 프롬프트·저장된 대화 내용은 번역하지 않습니다.
 - 기존에 저장한 대화방 이름은 변경하지 않습니다.
