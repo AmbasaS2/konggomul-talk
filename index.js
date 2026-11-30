@@ -1,7 +1,7 @@
 import { POPUP_RESULT, POPUP_TYPE, Popup } from '../../../popup.js';
 import { saveSettings as saveSillyTavernSettings } from '../../../../script.js';
 import { GROUP_MEMORY_DEFAULT, GROUP_OUTPUT_DEFAULT, groupRoomFields, getGroupHistory, extractGroupResponse, parseGroupCompletion } from './group-talk.js';
-import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, readRoomSnapshot, writeRoomSnapshot, deleteRoomSnapshot, deleteRoomIndex, backupLegacyRooms, readLegacyRoomBackup } from './room-storage.js';
+import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, readRoomSnapshot, writeRoomSnapshot, deleteRoomSnapshot, deleteRoomIndex, backupLegacyRooms, readLegacyRoomBackup } from './room-storage.js';
 import { countRoomData } from './room-reset.js';
 
 /*
@@ -1143,7 +1143,7 @@ async function initializeRoomFileStorage(epoch = lifecycleEpoch) {
         throw new Error('Legacy settings and stored room file differ. Migration stopped: ' + key);
       }
       cache[key] = stored.data;
-      revisions[key] = stored.revision;
+      revisions[key] = { revision: stored.revision, writeId: stored.writeId };
     }
   }
   if (cleanInProgress || epoch !== lifecycleEpoch || !lifecycleEnabled) return false;
@@ -1304,10 +1304,7 @@ function normalizeStoredRoomState(raw) {
 
   pruneExpiredDeletionMarkers(normalized);
 
-  if (normalized.rooms.length > 1 && !normalized.rooms.some(r => r.mode === 'groupTalk')
-    && normalized.rooms.every(r => !Array.isArray(r.messages) || r.messages.length === 0)) {
-    normalized.rooms = [normalized.rooms[0]];
-  }
+  // Only the explicitly tracked transient default room is disposable.
 
   normalized.updatedAt = Math.max(getRoomStateUpdatedAt(normalized), Number(normalized.updatedAt || 0), normalized.resetAt || 0);
   return normalized;
@@ -1544,8 +1541,8 @@ async function persistRoomSnapshot(charKey, data, saveEpoch = persistenceEpoch) 
     if (cleanInProgress || saveEpoch !== persistenceEpoch) return snapshot;
     if (roomFilesReady && roomFileStoreCache) {
       try {
-        const revision = await writeRoomSnapshot(charKey, snapshot, roomFileRevisions[charKey] || 0, ctx(), getRoomOwnerLabel(charKey));
-        roomFileRevisions[charKey] = revision;
+        const prior = roomFileRevisions[charKey];
+        roomFileRevisions[charKey] = await writeRoomSnapshot(charKey, snapshot, prior?.revision || 0, ctx(), getRoomOwnerLabel(charKey), prior?.writeId || '');
         roomFileStoreCache[charKey] = JSON.parse(JSON.stringify(snapshot));
         const label = getRoomOwnerLabel(charKey);
         if (!roomFileIndex?.keys.includes(charKey) || roomFileIndex.labels?.[charKey] !== label) {
@@ -1579,16 +1576,11 @@ async function persistRoomSnapshot(charKey, data, saveEpoch = persistenceEpoch) 
       // to settings.json. The existing copy remains readable for export.
       throw uiError('dialog.storageRecoveryMode');
     }
-    if (!cleanInProgress && saveEpoch === persistenceEpoch && roomStateCharKey === charKey && (isSharedRoomStore(charKey) || getCharKey() === charKey)) {
-      roomState = snapshot;
-      if (!activeRoomId || !roomState.rooms.some(room => room.id === activeRoomId)) {
-        activeRoomId = getMostRecentRoomId(roomState) || roomState.rooms[0]?.id || null;
-      }
-    }
+    // Persisted snapshots never replace live UI state: newer edits may exist.
     return snapshot;
   };
 
-  roomSaveQueue = roomSaveQueue.catch(() => undefined).then(persist);
+  roomSaveQueue = roomSaveQueue.catch(() => undefined).then(() => withRoomStorageLock(persist));
   return roomSaveQueue;
 }
 
@@ -2025,7 +2017,7 @@ function getRecentChatBlock({ includeSceneBoard = true } = {}) {
   const raw = Number(settings.recentMessages);
   const n = Number.isFinite(raw) ? Math.max(0, raw) : 10;
   if (n === 0) return 'No recent main chat messages included.';
-  const chat = Array.isArray(context.chat) ? context.chat.slice(-n) : [];
+  const chat = Array.isArray(context.chat) ? context.chat.filter(m => m && !m.is_system).slice(-n) : [];
   if (!chat.length) return 'No recent main chat messages included.';
   return chat.map((m, i) => {
     const role = m.is_user ? '{{user}}' : getCharName();
@@ -2110,7 +2102,7 @@ function getVoiceNote() {
     return String(typeof fromGuest === 'string' ? fromGuest :
       (getServerRoomStore()[room.guestCharacterKey]?.voiceNote || settings.roomVoiceNotes[room.guestCharacterKey] || ''));
   }
-  return String(roomState?.voiceNote || getSettings().roomVoiceNotes[roomStateCharKey || getCharKey()] || '');
+  return String(typeof roomState?.voiceNote === 'string' ? roomState.voiceNote : getSettings().roomVoiceNotes[roomStateCharKey || getCharKey()] || '');
 }
 
 function setVoiceNote(text) {
@@ -2403,7 +2395,7 @@ ${getPersonaBlock()}
 ${getVoiceNoteBlock()}
 
 [Recent TV show / RP context]
-${getRecentChatBlock(settings.recentMessages)}
+${getRecentChatBlock()}
 
 ${finalInstruction ? `\n[Special instruction for this reply]\n${finalInstruction}\n` : ''}
 ${buildSelectedResponseInstructions(includeSentenceCount)}
@@ -2549,7 +2541,7 @@ ${getExtensionMemoryBlock()}
 [Manual {char} voice note]
 ${getVoiceNoteBlock()}
 [Recent RP context]
-${getRecentChatBlock(settings.recentMessages)}
+${getRecentChatBlock()}
 
 
 ${finalInstruction ? `\n[Special instruction for this reply]\n${finalInstruction}\n` : ''}
@@ -4653,7 +4645,7 @@ async function deleteStoredRoomOwners(ownerKeys) {
   if (!targets.length) return 0;
   for (const key of targets) {
     const stored = await readRoomSnapshot(key, ctx());
-    if (!stored || stored.revision !== roomFileRevisions[key]) {
+    if (!stored || stored.revision !== roomFileRevisions[key]?.revision || stored.writeId !== roomFileRevisions[key]?.writeId) {
       throw new Error('Room changed on another device; nothing was deleted: ' + key);
     }
   }

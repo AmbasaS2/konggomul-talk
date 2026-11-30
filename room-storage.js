@@ -9,6 +9,16 @@ export const ROOM_INDEX_FORMAT = 'konggomul-room-index-v1';
 export const ROOM_BACKUP_FORMAT = 'konggomul-settings-legacy-backup-v1';
 export const ROOM_INDEX_PATH = '/user/files/konggomul-room-index-v1.json';
 
+// Web Locks coordinate same-origin tabs where available, not different devices.
+export function withRoomStorageLock(work) {
+  const locks = globalThis.navigator?.locks;
+  return typeof locks?.request === 'function' ? locks.request('konggomul-room-storage-v1', work) : work();
+}
+
+function newWriteId() {
+  return globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2));
+}
+
 // The built-in file API rejects Hangul filenames. Use a stable ASCII slug
 // where one exists, and keep the exact character name in index labels and JSON.
 function readableOwnerSlug(ownerKey) {
@@ -156,7 +166,8 @@ function validateRoomSnapshot(ownerKey, saved) {
   if (saved === null) return null;
   if (saved.format !== ROOM_FILE_FORMAT || saved.ownerKey !== ownerKey ||
       !saved.data || typeof saved.data !== 'object' || Array.isArray(saved.data) ||
-      !Number.isSafeInteger(saved.revision) || saved.revision < 1) {
+      !Number.isSafeInteger(saved.revision) || saved.revision < 1 ||
+      (saved.writeId !== undefined && (typeof saved.writeId !== 'string' || !saved.writeId))) {
     throw new Error('Invalid or mismatched room snapshot: ' + ownerKey);
   }
   return saved;
@@ -169,7 +180,7 @@ export async function readRoomSnapshot(ownerKey, context) {
     throw new Error('Duplicate old and new room files for one character; inspect before writing: ' + ownerKey);
   }
   const saved = named || old;
-  return saved ? { data: saved.data, revision: saved.revision } : null;
+  return saved ? { data: saved.data, revision: saved.revision, writeId: saved.writeId || '' } : null;
 }
 
 
@@ -183,17 +194,18 @@ export async function deleteRoomIndex(context) {
   await fileDelete(ROOM_INDEX_PATH, context);
 }
 
-export async function writeRoomSnapshot(ownerKey, data, expectedRevision, context, ownerLabel = '') {
+export async function writeRoomSnapshot(ownerKey, data, expectedRevision, context, ownerLabel = '', expectedWriteId = '') {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid room snapshot data');
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error('Invalid room snapshot revision');
   const current = await readRoomSnapshot(ownerKey, context);
-  if ((current?.revision || 0) !== expectedRevision) {
+  if ((current?.revision || 0) !== expectedRevision || (current?.writeId || '') !== expectedWriteId) {
     throw new Error('Room data changed on another device. Changes were not overwritten: ' + ownerKey);
   }
   const payload = {
     format: ROOM_FILE_FORMAT,
     ownerKey,
     revision: expectedRevision + 1,
+    writeId: newWriteId(),
     ownerLabel: String(ownerLabel || ownerKey).slice(0, 160),
     savedAt: new Date().toISOString(),
     data,
@@ -203,7 +215,7 @@ export async function writeRoomSnapshot(ownerKey, data, expectedRevision, contex
   const oldPath = legacyRoomFilePath(ownerKey);
   const path = await fileExists(oldPath, context) ? oldPath : roomFilePath(ownerKey);
   await fileWrite(path, payload, context);
-  return payload.revision;
+  return { revision: payload.revision, writeId: payload.writeId };
 }
 
 export async function backupLegacyRooms(legacyRooms, context) {
