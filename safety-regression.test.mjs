@@ -1,0 +1,254 @@
+// Safety regressions: execute the actual source functions with isolated ST/file API stubs.
+// No live RP data, network API calls, DOM polling or runtime extension changes.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+const storage = readFileSync(new URL('./room-storage.js', import.meta.url), 'utf8');
+const clone = x => JSON.parse(JSON.stringify(x));
+function extract(name) {
+  let start = source.indexOf('function ' + name + '(');
+  assert.ok(start >= 0, name);
+  if (source.slice(start - 6, start) === 'async ') start -= 6;
+  const end = source.indexOf('\n}', start);
+  assert.ok(end > start, name);
+  return source.slice(start, end + 2);
+}
+function fixture(names, locals, exports) {
+  return new Function(locals + '\n' + names.map(extract).join('\n') + '\nreturn ' + exports)();
+}
+async function until(predicate) {
+  for (let i = 0; i < 100 && !predicate(); i++) await Promise.resolve();
+  assert.ok(predicate(), 'expected asynchronous operation to start');
+}
+
+test('queued writes never replace newer live room state', async () => {
+  const f = fixture(['persistRoomSnapshot'], [
+    "let roomState = {rooms:[{id:'r', title:'old', pinned:false, messages:['x']}]};",
+    "let cleanInProgress=false,persistenceEpoch=1,roomFilesReady=true,roomFileStoreCache={},roomFileRevisions={},roomSaveQueue=Promise.resolve();",
+    "let roomFileIndex={keys:['avatar:A'],labels:{'avatar:A':'A'}};const unsavedRoomOwners=new Set();",
+    "const isSharedRoomStore=()=>false,normalizeStoredRoomState=x=>x,ctx=()=>({}),getRoomOwnerLabel=()=> 'A',withRoomStorageLock=fn=>fn();",
+    "const writes=[];function writeRoomSnapshot(key,data,rev,c,label,writeId){return new Promise(resolve=>writes.push({data,rev,writeId,resolve}));}",
+  ].join('\n'), '{persistRoomSnapshot,writes,state:()=>roomState,cache:()=>roomFileStoreCache}');
+  f.state().rooms[0].title='new';
+  const p1=f.persistRoomSnapshot('avatar:A',f.state());
+  await until(()=>f.writes.length===1);
+  f.state().rooms[0].pinned=true;
+  const p2=f.persistRoomSnapshot('avatar:A',f.state());
+  f.writes[0].resolve({revision:1,writeId:'one'});
+  await p1;
+  assert.equal(f.state().rooms[0].pinned,true);
+  f.state().rooms[0].messages=[];
+  const p3=f.persistRoomSnapshot('avatar:A',f.state());
+  await until(()=>f.writes.length===2);
+  assert.equal(f.writes[1].data.rooms[0].pinned,true);
+  assert.equal(f.writes[1].writeId,'one');
+  f.writes[1].resolve({revision:2,writeId:'two'});
+  await p2;
+  await until(()=>f.writes.length===3);
+  assert.deepEqual(f.writes[2].data.rooms[0],{id:'r',title:'new',pinned:true,messages:[]});
+  f.writes[2].resolve({revision:3,writeId:'three'});
+  await p3;
+  assert.deepEqual(f.cache()['avatar:A'],f.state());
+});
+
+test('exact avatar keys isolate CJK, punctuation and long filenames', () => {
+  const f=fixture(['legacyCharacterKey','resolveCharacterStorageKey'],
+    "const isSharedRoomStore=x=>['__konggomul_guest_ooc__','__konggomul_group_talk__'].includes(x);",
+    '{legacyCharacterKey,resolveCharacterStorageKey}');
+  assert.equal(f.legacyCharacterKey('太郎.png'),f.legacyCharacterKey('花子.png'));
+  assert.notEqual(f.resolveCharacterStorageKey('太郎.png'),f.resolveCharacterStorageKey('花子.png'));
+  assert.notEqual(f.resolveCharacterStorageKey('A B.png'),f.resolveCharacterStorageKey('A_B.png'));
+  assert.notEqual(f.resolveCharacterStorageKey('x'.repeat(130)+'a.png'),f.resolveCharacterStorageKey('x'.repeat(130)+'b.png'));
+  assert.equal(f.resolveCharacterStorageKey('한글.png'),'한글.png');
+  assert.equal(f.resolveCharacterStorageKey('太郎.png',{'__.png':'太郎.png'}),'__.png');
+  assert.equal(f.resolveCharacterStorageKey('花子.png',{'__.png':'太郎.png'}),'avatar:花子.png');
+  assert.notEqual(f.resolveCharacterStorageKey('__konggomul_guest_ooc__'),'__konggomul_guest_ooc__');
+});
+
+test('legacy identity binding preserves unique owner and archives ambiguous files', () => {
+  const f=fixture(['rawCharacterIdentity','legacyCharacterKey','resolveCharacterStorageKey','bindLegacyCharacterKeys'],[
+    "const GUEST_ROOM_STORE_KEY='guest', GROUP_ROOM_STORE_KEY='group',isSharedRoomStore=k=>k==='guest'||k==='group';",
+    "const settings={legacyCharacterKeyOwners:{},roomVoiceNotes:{},guestVoiceNotes:{},guestRecentCharacters:[]};",
+    "const store={'__.png':{rooms:[{id:'ambiguous'}]},'_.png':{rooms:[{id:'unique'}]}};",
+    "const chars=[{avatar:'太郎.png',name:'太郎'},{avatar:'花子.png',name:'花子'},{avatar:'月.png',name:'月'}];",
+    "const roomFileIndex={labels:{'_.png':'月'}};let saves=0;const alerts=[];",
+    "const ctx=()=>({characters:chars}),getSettings=()=>settings,getServerRoomStore=()=>store,getCharName=c=>c.name,saveSettings=()=>saves++,uiText=x=>x,alert=x=>alerts.push(x);",
+  ].join('\n'),'{bindLegacyCharacterKeys,resolveCharacterStorageKey,settings,store,alerts,chars,getSaves:()=>saves}');
+  f.bindLegacyCharacterKeys();
+  assert.deepEqual(f.settings.legacyCharacterKeyOwners,{'__.png':null,'_.png':'月.png'});
+  assert.equal(f.resolveCharacterStorageKey('太郎.png',f.settings.legacyCharacterKeyOwners),'avatar:太郎.png');
+  assert.equal(f.resolveCharacterStorageKey('月.png',f.settings.legacyCharacterKeyOwners),'_.png');
+  assert.equal(f.store['__.png'].rooms[0].id,'ambiguous');
+  f.chars.push({avatar:'火.png',name:'火'});
+  f.bindLegacyCharacterKeys();
+  assert.equal(f.resolveCharacterStorageKey('火.png',f.settings.legacyCharacterKeyOwners),'avatar:火.png');
+  assert.equal(f.getSaves(),1);
+  assert.equal(f.alerts.length,1);
+});
+
+function fileFixture() {
+  const files = new Map(); let seq=0, queue=Promise.resolve(), requests=0;
+  const environment={crypto:{randomUUID:()=> 'id-'+(++seq)}, navigator:{locks:{request:(name,work)=>{
+    requests++; assert.equal(name,'konggomul-room-storage-v1');
+    const pending=queue.then(work);queue=pending.catch(()=>{});return pending;
+  }}}};
+  class BlobStub {constructor(parts){this.raw=parts.join('');}}
+  class ReaderStub {readAsDataURL(blob){this.result='data:,'+blob.raw;this.onload();}}
+  const fetchStub=async (path,opts)=>{
+    const body=opts.body?JSON.parse(opts.body):null;
+    let result;
+    if(path==='/api/files/verify') result=Object.fromEntries(body.urls.map(url=>[url,files.has(url)]));
+    else if(path==='/api/files/upload') {const target='/user/files/'+body.name;files.set(target,JSON.parse(body.data));result={path:target};}
+    else if(path==='/api/files/delete'){files.delete(body.path);result={};}
+    else if(opts.method==='GET'&&files.has(path)) result=files.get(path);
+    else throw Error('unexpected request '+path);
+    return {ok:true,json:async()=>clone(result)};
+  };
+  const f=new Function('globalThis','fetch','Blob','FileReader',storage.replace(/^export /gm,'')+'\nreturn {withRoomStorageLock,writeRoomSnapshot,readRoomSnapshot,roomFilePath,ROOM_FILE_FORMAT}')(environment,fetchStub,BlobStub,ReaderStub);
+  return {...f,files,context:{getRequestHeaders:()=>({})},requests:()=>requests};
+}
+
+test('legacy snapshot upgrades without losing data; same-revision foreign writer is detected', async()=>{
+  const f=fileFixture(), key='avatar:月.png';
+  f.files.set(f.roomFilePath(key),{format:f.ROOM_FILE_FORMAT,ownerKey:key,revision:1,data:{rooms:[{id:'old'}]}});
+  assert.deepEqual(await f.readRoomSnapshot(key,f.context),{revision:1,writeId:'',data:{rooms:[{id:'old'}]}});
+  const token=await f.writeRoomSnapshot(key,{rooms:[{id:'old'},{id:'new'}]},1,f.context);
+  assert.equal(token.revision,2); assert.ok(token.writeId);
+  const stored=f.files.get(f.roomFilePath(key));stored.writeId='foreign';
+  await assert.rejects(f.writeRoomSnapshot(key,{rooms:[]},2,f.context,'',token.writeId),/Room data changed/);
+  assert.equal((await f.readRoomSnapshot(key,f.context)).data.rooms.length,2);
+});
+
+test('same-origin concurrent writes serialize and reject stale token', async()=>{
+  const f=fileFixture(), key='A.png';
+  const initial=await f.writeRoomSnapshot(key,{rooms:[]},0,f.context);
+  const first=f.withRoomStorageLock(()=>f.writeRoomSnapshot(key,{rooms:['first']},initial.revision,f.context,'A',initial.writeId));
+  const second=f.withRoomStorageLock(()=>f.writeRoomSnapshot(key,{rooms:['second']},initial.revision,f.context,'A',initial.writeId));
+  await first;
+  await assert.rejects(second,/Room data changed/);
+  assert.deepEqual((await f.readRoomSnapshot(key,f.context)).data.rooms,['first']);
+  assert.equal(f.requests(),2);
+});
+
+test('import is pinned to original character and invalidated by lifecycle or persistence epoch', async()=>{
+  const f=fixture(['importCurrentCharacterRooms'],[
+    "let currentKey='A',lifecycleEpoch=1,persistenceEpoch=1,lifecycleEnabled=true,roomFilesReady=true,cleanInProgress=false,groupStartPending=false,generationInFlight=false,roomStateCharKey='B',roomState={},activeRoomId=null;",
+    "const writes=[],alerts=[],settings={roomVoiceNotes:{}};let reader;",
+    "class FileReader{constructor(){reader=this;}readAsText(){} }",
+    "const getCharKey=()=>currentKey,confirm=()=>true,uiText=(key,msg)=>key+':'+(msg||''),uiError=k=>Error(k),uiErrorDetail=e=>e.message,alert=t=>alerts.push(t),console={error:()=>{}};",
+    "const normalizeImportedRoomState=x=>x,getRoomMode=r=>r.mode,persistRoomSnapshot=async(k,d)=>writes.push([k,d]),saveRooms=async()=>{},getSettings=()=>settings,saveSettings=()=>{},renderAll=()=>{},setStatus=()=>{};",
+  ].join('\n'),'{importCurrentCharacterRooms,writes,alerts,settings,setKey:k=>currentKey=k,advance:()=>lifecycleEpoch++,reset:()=>persistenceEpoch++,reader:()=>reader}');
+  const input={files:[{}],value:'file'};
+  const payload={rooms:[{id:'r',mode:'kongtalk'}],voiceNote:'note'};
+  const start=()=>{input.value='file';f.importCurrentCharacterRooms({target:input});f.reader().result=JSON.stringify(payload);return f.reader();};
+  let r=start();f.setKey('B');await r.onload();assert.equal(f.writes.length,0);assert.equal(input.value,'');
+  f.setKey('A');r=start();f.advance();await r.onload();assert.equal(f.writes.length,0);
+  r=start();f.reset();await r.onload();assert.equal(f.writes.length,0);
+  r=start();await r.onload();assert.equal(f.writes[0][0],'A');assert.equal(f.settings.roomVoiceNotes.A,'note');
+  r=start();r.result=JSON.stringify({rooms:[{id:'guest',mode:'guestOoc'}]});await r.onload();assert.equal(f.writes.length,1);
+});
+
+test('duplicate room and message identifiers fail before any import replacement',()=>{
+  const f=fixture(['normalizeImportedRoomState'],
+    "const uiError=k=>Error(k),defaultRoomTitle=()=> 'room',RETIRED_MODE_KEYS=new Set(),migrateModeKey=x=>x||'kongtalk',normalizeAssistantVariantState=(role,content)=>({content}),normalizeQuotedReference=()=>null;",
+    '{normalizeImportedRoomState}');
+  assert.throws(()=>f.normalizeImportedRoomState({rooms:[{id:'r'},{id:'r'}]}),/invalidBackup/);
+  assert.throws(()=>f.normalizeImportedRoomState({rooms:[{id:'r',messages:[{id:'m'},{id:'m'}]}]}),/invalidBackup/);
+  assert.throws(()=>f.normalizeImportedRoomState({rooms:[null]}),/invalidBackup/);
+  assert.equal(f.normalizeImportedRoomState({rooms:[{id:'r',messages:[{id:'a',content:'first'},{id:'b',content:'second'}]}]}).rooms[0].messages.length,2);
+});
+
+test('explicit empty rooms survive storage normalization',()=>{
+  const f=fixture(['normalizeStoredRoomState'],[
+    "const RETIRED_MODE_KEYS=new Set(),migrateModeKey=x=>x||'kongtalk',defaultRoomTitle=()=> 'room',recomputeRoomLastMessageAt=()=>{},normalizeTombstoneMap=x=>x||{},pruneExpiredDeletionMarkers=()=>{},getRoomStateUpdatedAt=x=>x.updatedAt;",
+  ].join('\n'),'{normalizeStoredRoomState}');
+  const data=f.normalizeStoredRoomState({rooms:[{id:'a',title:'A'},{id:'b',title:'B'}]});
+  assert.deepEqual(data.rooms.map(r=>r.id),['a','b']);
+});
+
+test('hidden RP messages are excluded before applying recent context limit',()=>{
+  const f=fixture(['getRecentChatBlock'],
+    "const getSettings=()=>({recentMessages:2}),ctx=()=>({chat:[{mes:'older'},{mes:'hidden',is_system:true},{mes:'latest'}]}),getCharName=()=> 'C',appendSceneBoardToLastMessageText=t=>t+' [board]';",
+    '{getRecentChatBlock}');
+  const result=f.getRecentChatBlock();
+  assert.ok(result.includes('older'));assert.ok(result.includes('latest [board]'));assert.ok(!result.includes('hidden'));
+});
+
+test('voice note edits coalesce and flush exactly once; guest notes remain separate',async()=>{
+  const f=fixture(['setVoiceNote','clearPendingVoiceNoteSave','flushVoiceNoteSave'],[
+    "let roomState={voiceNote:''},roomStateCharKey='A',voiceNoteSaveOwner=null,voiceNoteSaveTimer=null,cleanInProgress=false,roomSaveQueue=Promise.resolve();",
+    "let room={mode:'kongtalk'},timerCount=0,saves=0;const timers=new Map(),settings={roomVoiceNotes:{},guestVoiceNotes:{}};",
+    "const getActiveRoom=()=>room,getRoomMode=r=>r.mode,getSettings=()=>settings,saveSettings=()=>{},getCharKey=()=>roomStateCharKey,saveRooms=async()=>saves++,setTimeout=fn=>{timers.set(++timerCount,fn);return timerCount;},clearTimeout=id=>timers.delete(id);",
+  ].join('\n'),'{setVoiceNote,flushVoiceNoteSave,timers,settings,saves:()=>saves,state:()=>roomState,setRoom:r=>room=r}');
+  f.setVoiceNote('a');f.setVoiceNote('ab');f.setVoiceNote('abc');
+  assert.equal(f.timers.size,1);assert.equal(f.saves(),0);
+  await f.flushVoiceNoteSave();await f.flushVoiceNoteSave();
+  assert.equal(f.saves(),1);assert.equal(f.timers.size,0);assert.equal(f.state().voiceNote,'abc');
+  f.setRoom({mode:'guestOoc',guestCharacterKey:'G'});f.setVoiceNote('guest');
+  assert.equal(f.settings.guestVoiceNotes.G,'guest');assert.equal(f.settings.roomVoiceNotes.A,'abc');assert.equal(f.timers.size,0);
+});
+
+test('default panel position is bottom-right; explicit zero remains valid',()=>{
+  const f=fixture(['applyPanelPosition'],"const panelEl={style:{}},settings={panelLeft:null,panelTop:null},getSettings=()=>settings,clampPanelPosition=(left,top)=>({left,top});",'{applyPanelPosition,panelEl,settings}');
+  f.applyPanelPosition();assert.equal(f.panelEl.style.right,'0px');assert.equal(f.panelEl.style.bottom,'0px');
+  f.settings.panelLeft=0;f.settings.panelTop=0;f.applyPanelPosition();assert.equal(f.panelEl.style.left,'0px');assert.equal(f.panelEl.style.top,'0px');
+});
+
+test('failed persistence during disable still clears initialization and preserves unsaved cache',async()=>{
+  const f=fixture(['onDisable'],[
+    "let lifecycleEnabled=true,lifecycleEpoch=1,roomLoadSequence=0,initialized=true,generationInFlight=false,roomFilesReady=true,roomFileStoreCache={A:{rooms:[{id:'r'}]}},roomFileIndex={},roomFileRevisions={A:{revision:1,writeId:'one'}};",
+    "const unsavedRoomOwners=new Set(['A']),roomSaveQueue=Promise.reject(Error('write failed'));roomSaveQueue.catch(()=>{});",
+    "let cleaned=0;const backups=[],alerts=[];const cancelPendingInitialization=()=>{},flushVoiceNoteSave=async()=>{},cleanupRuntimeState=()=>cleaned++,withRoomStorageLock=fn=>fn(),backupLegacyRooms=async data=>{backups.push(data);return '/user/files/konggomul-legacy-test.json';},ctx=()=>({}),uiText=k=>k,alert=x=>alerts.push(x),console={warn:()=>{}};",
+  ].join('\n'),'{onDisable,backups,alerts,state:()=>({initialized,roomFilesReady,roomFileStoreCache,lifecycleEnabled,cleaned})}');
+  await f.onDisable();assert.equal(f.state().initialized,false);assert.equal(f.state().lifecycleEnabled,false);
+  assert.equal(f.state().cleaned,1);assert.equal(f.state().roomFilesReady,true);
+  assert.equal(f.backups[0].A.rooms[0].id,'r');
+});
+
+test('failed cancellation save does not strand busy state or remove another owner message',async()=>{
+  const f=fixture(['removeGenerationLoadingMessages','cancelCurrentGeneration'],[
+    "const oldTask={id:1,requestCharKey:'A',roomId:'same',loadingId:'m',controller:{abort(){} }};",
+    "let roomStateCharKey='B',roomState={rooms:[{id:'same',messages:[{id:'m',content:'other owner'}]}]},activeGenerationTask=oldTask,generationInFlight=true,cleanInProgress=false,runtimeActive=false;",
+    "let busy=true;const markMessageDeleted=()=>{},setComposerBusy=x=>busy=x,saveRooms=async()=>{throw Error('save failed');};",
+  ].join('\n'),'{cancelCurrentGeneration,removeGenerationLoadingMessages,oldTask,state:()=>({roomState,generationInFlight,activeGenerationTask,busy})}');
+  assert.equal(f.removeGenerationLoadingMessages(f.oldTask),false);
+  await f.cancelCurrentGeneration();
+  assert.equal(f.state().generationInFlight,false);assert.equal(f.state().busy,false);assert.equal(f.state().activeGenerationTask,null);
+  assert.equal(f.state().roomState.rooms[0].messages.length,1);assert.equal(f.oldTask.cancelCleanupComplete,true);
+});
+
+test('main API pending promise prevents overlapping Konggomul requests and releases after completion',async()=>{
+  const f=fixture(['generateWithSelectedProfile'],[
+    "let calls=0,resolveRequest;const context={generateRaw:()=>{calls++;return new Promise(resolve=>resolveRequest=resolve);}};",
+    "const ctx=()=>context,getSettings=()=>({selectedProfile:'',includePreset:false}),isGenerationStorageContextCurrent=()=>true,uiError=k=>Error(k),textOnlyTail=x=>x,stringifyPromptMessages=x=>String(x),appendTailToMessages=(x,t)=>x+t,getKongtalkPresetPrompts=()=>({messages:[],reason:'off'}),prepareKongtalkPresetMessages=()=>[],getActiveRoom=()=>({}),getSpeakerName=()=> 'A',getUserName=()=> 'U',addDebugLog=()=>{},rememberOutgoingPrompt=()=>{},extractAssistantText=x=>x;",
+  ].join('\n'),'{generateWithSelectedProfile,calls:()=>calls,finish:x=>resolveRequest(x)}');
+  const task={cancelled:false,controller:{signal:{aborted:false}}};
+  const p=f.generateWithSelectedProfile('s','p',200,'tail',task);
+  await until(()=>f.calls()===1);task.cancelled=true;
+  await assert.rejects(f.generateWithSelectedProfile('s','p',200),/mainRequestPending/);
+  assert.equal(f.calls(),1);f.finish('ignored by cancelled caller');await p;
+  const p2=f.generateWithSelectedProfile('s','p',200);
+  await until(()=>f.calls()===2);f.finish('reply');assert.equal(await p2,'reply');
+});
+
+test('generation save failure releases busy state even when loading cleanup also fails',async()=>{
+  const f=fixture(['runAssistantGeneration'],[
+    "let roomState={rooms:[{id:'r',messages:[{id:'old',content:'hello'}]}]},roomStateCharKey='A',activeRoomId='r',lifecycleEpoch=1,persistenceEpoch=1,lifecycleEnabled=true,cleanInProgress=false,generationInFlight=false,generationTaskCounter=0,activeGenerationTask=null;",
+    "let busy=false,calls=0;const $=()=>({val(){}}),getRoomMode=()=> 'kongtalk',isSharedRoomStore=()=>false,getCharKey=()=> 'A',getActiveRoom=()=>roomState.rooms[0],getCurrentRpSignature=()=> 'rp',checkGuestPersonaBeforeGeneration=async()=>true,hasRealConversationMessage=()=>true,isGenerationStorageContextCurrent=()=>true,setComposerBusy=x=>busy=x,setPanelVisible=()=>{},removeStaleLoadingMessages=()=>{},saveRooms=async()=>{calls++;throw Error('save failed');};",
+    "class AbortController{constructor(){this.signal={aborted:false};}}",
+    "const removeGenerationLoadingMessages=task=>{roomState.rooms[0].messages=roomState.rooms[0].messages.filter(m=>m.id!==task.loadingId);return true;};",
+  ].join('\n'),'{runAssistantGeneration,state:()=>({busy,calls,activeGenerationTask,generationInFlight,roomState})}');
+  await assert.rejects(f.runAssistantGeneration({continuation:true}),/save failed/);
+  assert.equal(f.state().busy,false);assert.equal(f.state().generationInFlight,false);assert.equal(f.state().activeGenerationTask,null);
+  assert.equal(f.state().calls,2);assert.equal(f.state().roomState.rooms[0].messages.length,1);
+});
+
+test('cleanup does not recreate panel, and custom theme icon is escaped',()=>{
+  const cleanup=extract('cleanupRuntimeState'),menu=extract('ensureExtensionMenuEntry');
+  assert.ok(cleanup.includes('panelInteractionController?.abort()'));
+  assert.ok(cleanup.includes('resizeObserver?.disconnect()'));
+  assert.ok(!/\b(?:setPanelVisible|ensurePanel)\(/.test(cleanup.replace(/\/\/[^\n]*/g,'')));
+  assert.ok(menu.includes('escapeHtml(getTheme().menuIcon)'));
+});
