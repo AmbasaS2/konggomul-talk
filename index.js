@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.5.10
+ * 🐕 콩고물 톡 v5.5.11
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.5.10';
+const EXTENSION_VERSION = '5.5.11';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -295,6 +295,11 @@ const UI_ENGLISH = Object.freeze({
   "error.storageInvalid": "Conversation storage data is missing or invalid. Keep the existing files and settings; check the browser console before resetting.",
   "error.unsavedChanges": "Some room changes have not been saved.",
   "error.generationUnavailable": "SillyTavern's generation function is unavailable.",
+  "error.mainRequestPending": "The previous main API request is still finishing. Its reply was cancelled locally. Wait until it finishes before generating again.",
+  "error.importContextChanged": "Import cancelled because the character or extension state changed. No backup data was applied.",
+  "error.ambiguousLegacyOwner": "Some old character keys are ambiguous. Their files were retained without assigning them to a character. Export them from Conversation Data Cleanup > Reset by character before restoring manually.",
+  "error.unsavedDisableBackup": "Unsaved conversations were preserved in this verified recovery file: {0}. Keep it before reloading.",
+  "error.unsavedDisableFailed": "Unsaved conversations could not be backed up. An in-page re-enable may recover them; a full reload may lose them.",
   "group.operationFailed": "Group Talk operation failed: {0}",
   "group.exportFailed": "Group Talk export failed: {0}",
   "group.importFailed": "Group Talk import failed: {0}"
@@ -3826,10 +3831,11 @@ function ensurePanel() {
   }).on('change', readPanelSettingsUI);
   $('#tua-panel-sentence-count,#tua-panel-output-language').on('change', readPanelSettingsUI);
   $('#tua-panel-include-preset,#tua-panel-include-lorebook,#tua-panel-include-extension-memory,#tua-panel-fixed-scrollbar,#tua-panel-send-on-enter').on('change', readPanelSettingsUI);
-  $('#tua-panel-voice-note').on('change input', function () {
+  $('#tua-panel-voice-note').on('change input', function (event) {
     if (getRoomMode() === 'groupTalk') return;
     const next = String(this.value || '');
     if (next !== getVoiceNote()) setVoiceNote(next);
+    if (event.type === 'change') void flushVoiceNoteSave().catch(() => undefined);
   });
   $('#tua-group-output,#tua-group-memory-messages,#tua-group-include-preset').on('change', saveGroupPanelOptions);
   $('#tua-group-ref-recent,#tua-group-ref-lore,#tua-group-ref-extension').on('change', saveGroupPanelOptions);
@@ -4630,6 +4636,8 @@ function importCurrentCharacterRooms(e) {
       } else {
         await persistRoomSnapshot(mainKey, imported);
       }
+      getSettings().roomVoiceNotes[mainKey] = imported.voiceNote;
+      saveSettings();
       renderAll();
       setStatus('현재 캐릭터 대화를 가져왔습니다.');
     } catch (err) {
@@ -4691,6 +4699,7 @@ function importGuestRooms(event) {
       const imported = normalizeImportedRoomState(parsed);
       if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
       if (!current()) throw uiError('error.importContextChanged');
+      if (parsed.data.rooms.length && imported.rooms.some(room => getRoomMode(room) !== 'guestOoc' || !room.guestCharacterKey)) throw uiError('dialog.invalidGuestBackup');
       imported.rooms = imported.rooms.filter(room => getRoomMode(room) === 'guestOoc' && room.guestCharacterKey);
       imported.updatedAt = Date.now();
       imported.resetAt = imported.updatedAt;
@@ -4698,10 +4707,6 @@ function importGuestRooms(event) {
       imported.deletedMessages = {};
       const next = normalizeStoredRoomState(imported);
       const settings = getSettings();
-      if (parsed.guestVoiceNotes && typeof parsed.guestVoiceNotes === 'object' && !Array.isArray(parsed.guestVoiceNotes)) {
-        settings.guestVoiceNotes = parsed.guestVoiceNotes;
-      }
-      if (Array.isArray(parsed.guestRecentCharacters)) settings.guestRecentCharacters = parsed.guestRecentCharacters.filter(item => typeof item === 'string').slice(0, 5);
       if (roomStateCharKey === GUEST_ROOM_STORE_KEY) {
         roomState = next;
         activeRoomId = getMostRecentRoomId(next) || null;
@@ -4710,6 +4715,10 @@ function importGuestRooms(event) {
       } else {
         await persistRoomSnapshot(GUEST_ROOM_STORE_KEY, next);
       }
+      if (parsed.guestVoiceNotes && typeof parsed.guestVoiceNotes === 'object' && !Array.isArray(parsed.guestVoiceNotes)) {
+        settings.guestVoiceNotes = parsed.guestVoiceNotes;
+      }
+      if (Array.isArray(parsed.guestRecentCharacters)) settings.guestRecentCharacters = parsed.guestRecentCharacters.filter(item => typeof item === 'string').slice(0, 5);
       saveSettings();
       renderAll();
     } catch (error) {
@@ -4786,9 +4795,22 @@ async function deleteStoredRoomOwners(ownerKeys) {
     throw uiError(cleanInProgress ? 'dialog.cleanupPending' : 'dialog.cleanupUnavailable');
   }
   if (unsavedRoomOwners.size) throw uiError('dialog.storageWriteFailed', uiText('error.unsavedChanges'));
-  if (generationInFlight || groupStartPending) throw uiError('dialog.cleanupBusy');
+  if (generationInFlight || groupStartPending || ordinaryStartPending) throw uiError('dialog.cleanupBusy');
+  await flushVoiceNoteSave();
   await roomSaveQueue;
-  const index = await readRoomIndex(ctx());
+  if (cleanInProgress || !lifecycleEnabled || !roomFilesReady || generationInFlight || groupStartPending || ordinaryStartPending || unsavedRoomOwners.size) {
+    throw uiError('dialog.cleanupBusy');
+  }
+  // Block local UI edits while the reset transaction is in progress. Do not
+  // acquire the lock until queued writes have drained.
+  cleanInProgress = true;
+  const resetPanel = panelEl;
+  if (resetPanel) resetPanel.inert = true;
+  let ledgerWritten = false;
+  let completed = false;
+  try {
+    return await withRoomStorageLock(async () => {
+    const index = await readRoomIndex(ctx());
   if (!index) {
     if (!roomFileIndex.keys.length && getSettings().roomFileStorage?.cleared) return 0;
     throw new Error('Room storage index is unavailable; no files were deleted');
@@ -4806,11 +4828,7 @@ async function deleteStoredRoomOwners(ownerKeys) {
     }
   }
 
-  cleanInProgress = true;
-  persistenceEpoch += 1;
-  let ledgerWritten = false;
-  let completed = false;
-  try {
+    persistenceEpoch += 1;
     const remaining = index.keys.filter(key => !targets.includes(key));
     const pending = await writeRoomIndex(remaining, index.legacyBackup, ctx(), targets, index.labels);
     ledgerWritten = true;
@@ -4834,6 +4852,7 @@ async function deleteStoredRoomOwners(ownerKeys) {
     renderAll();
     completed = true;
     return targets.length;
+    });
   } catch (error) {
     if (ledgerWritten) {
       roomFilesReady = false;
@@ -4845,6 +4864,7 @@ async function deleteStoredRoomOwners(ownerKeys) {
     // If the delete ledger was committed but deletion failed, block new writes
     // until a reload resumes the recorded deletion. No backup is created.
     if (!ledgerWritten || completed) cleanInProgress = false;
+    if (resetPanel) resetPanel.inert = false;
   }
 }
 
@@ -4890,6 +4910,7 @@ function importGroupRooms(event) {
       const imported = normalizeImportedRoomState(parsed);
       if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
       if (!current()) throw uiError('error.importContextChanged');
+      if (parsed.data.rooms.length && imported.rooms.some(room => getRoomMode(room) !== 'groupTalk' || room.groupCharacterKeys?.length < 2)) throw uiError('group.importWrong');
       imported.rooms = imported.rooms.filter(room => getRoomMode(room) === 'groupTalk' && room.groupCharacterKeys?.length >= 2);
       imported.updatedAt = Date.now(); imported.resetAt = imported.updatedAt;
       imported.deletedRooms = {}; imported.deletedMessages = {};
@@ -7504,6 +7525,19 @@ export async function onDisable() {
   } catch (error) {
     console.warn('[Konggomul] pending storage write failed during disable', error);
   } finally {
+    if (!lifecycleEnabled && epoch === lifecycleEpoch && unsavedRoomOwners.size && roomFileStoreCache) {
+      try {
+        const pending = Object.fromEntries([...unsavedRoomOwners].filter(key => Object.hasOwn(roomFileStoreCache, key)).map(key => [key, roomFileStoreCache[key]]));
+        if (Object.keys(pending).length) {
+          // Only on a failed save at disable, not on normal saves or resets.
+          const recoveryPath = await withRoomStorageLock(() => backupLegacyRooms(pending, ctx()));
+          alert(uiText('error.unsavedDisableBackup', recoveryPath));
+        }
+      } catch (error) {
+        console.warn('[Konggomul] could not preserve unsaved changes before disable', error);
+        alert(uiText('error.unsavedDisableFailed'));
+      }
+    }
     // Keep failed snapshots available on an in-page re-enable for export.
     // A real page reload still requires exporting failed saves beforehand.
     if (!lifecycleEnabled && epoch === lifecycleEpoch && !unsavedRoomOwners.size) {

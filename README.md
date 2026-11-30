@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.5.10.**
+**Current version: 5.5.11.**
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.
@@ -339,6 +339,8 @@ Normal rooms are stored per character in server-side JSON files; Guest Talk and 
 
 ### Separate server-file conversation storage (5.5.5)
 
+**5.5.11 safety changes:** Existing unambiguous legacy character keys are retained; new lossy avatar keys use the exact avatar identifier. Ambiguous old files are not deleted or merged. Export unmatched saved data via Conversation Data Cleanup → Reset by character → Export, then import into the intended character after checking ownership. Same-origin tabs use Web Locks where available and saves validate revision plus a unique write ID. The built-in file API does not support atomic cross-device compare-and-write: avoid concurrent edits or resets on different devices. Main API cancellation discards the local reply and blocks another Konggomul request until the original request settles; it does not stop the main RP. Voice note writes are coalesced and flushed on change, room switch and disable. A failed save remains in memory; on disable a verified recovery backup is attempted, but if the server is unavailable a full reload can still lose unsaved changes.
+
 From 5.5.2, Konggomul Talk stores ordinary rooms in one server-side JSON file per character and saves Guest Talk and Group Talk in their own shared JSON files. Files are in `data/<user-handle>/user/files/konggomul-room-*.json`; new files use the stable ASCII portion of a character/avatar key, or `guest-talk`/`group-talk`, plus a stable identifier. SillyTavern's file API rejects Hangul filenames; each snapshot and the room index retain the exact display character name, and snapshots include their save time. Existing hash-only room filenames are left unchanged, readable via the legacy path. Original conversation copies in settings.json are automatically removed only after the new files, original migration backup, and settings save/read-back are verified. On failure, the old copies remain so the cleanup can safely retry. The same user on the same SillyTavern server can still see the same rooms across phone and desktop.
 
 The first migration uploads and reads back a full legacy backup (`konggomul-legacy-*.json`), then verifies each room file. The original settings.json conversation records are cleaned up automatically after verified migration, while the recovery backup remains on the server. If any file is missing, corrupt, or conflicts with legacy data, migration stops rather than deleting or replacing conversations. On subsequent save errors, new conversation data is kept in the current tab's memory instead of being copied into settings.json. The user is warned to export necessary conversations before reloading.
@@ -368,7 +370,9 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## 📥 설치 및 처음 사용하기
 
-**현재 버전: 5.5.10.**
+**현재 버전: 5.5.11.**
+
+**5.5.11 안정성 안내:** 기존의 소유자가 명확한 저장 키는 유지하고, 새 캐릭터의 손실성 아바타 키는 원본 식별자로 분리합니다. 소유자가 불명확한 과거 파일은 합치거나 삭제하지 않습니다. 대화 데이터 정리 → 캐릭터별 초기화 → 내보내기에서 파일을 확인한 뒤 해당 캐릭터에 수동 복원하세요. 지원 브라우저의 동일 출처 탭은 Web Locks로 저장을 직렬화하고 revision과 고유 쓰기 ID를 함께 확인합니다. 서버 파일 API에 기기 간 원자적 조건부 쓰기가 없으므로 서로 다른 기기의 동시 편집·초기화는 피하세요. 메인 API 취소는 화면에서 응답을 폐기하고 기존 요청 종료까지 콩고물톡의 새 요청을 막으며 본채팅을 중단하지 않습니다. 말투 메모는 묶어서 저장하고 입력 종료·방 전환·비활성화 시 마지막 변경을 저장합니다. 저장 실패 시 메모리에 남기고 비활성화할 때 검증된 복구 백업을 시도하나, 서버가 불통이면 새로고침 시 미저장 데이터가 유실될 수 있습니다.
 
 1. SillyTavern의 **확장 프로그램 → 확장 설치** 메뉴를 엽니다. 버전에 따라 확장 관리 메뉴 안에 있을 수 있습니다.
 2. `https://github.com/AmbasaS2/konggomul-talk`을 붙여넣어 설치하고 새로고침합니다.

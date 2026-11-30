@@ -274,5 +274,10 @@
   "konggomul.error.generationUnavailable": "SillyTavern 的生成功能不可用。",
   "konggomul.group.operationFailed": "群聊操作失败：{0}",
   "konggomul.group.exportFailed": "群聊导出失败：{0}",
-  "konggomul.group.importFailed": "群聊导入失败：{0}"
+  "konggomul.group.importFailed": "群聊导入失败：{0}",
+  "konggomul.error.mainRequestPending": "上一个主 API 请求仍在处理中。回复已在本地取消。请等请求结束后再生成。",
+  "konggomul.error.importContextChanged": "角色或扩展状态已变化，导入已取消，未应用备份数据。",
+  "konggomul.error.ambiguousLegacyOwner": "部分旧角色键的归属不明确。文件已保留，未分配给任何角色。请从会话数据清理 > 按角色重置导出，再手动恢复。",
+  "konggomul.error.unsavedDisableBackup": "未保存的会话已保留在验证过的恢复文件 {0} 中。请在刷新前妥善保管。",
+  "konggomul.error.unsavedDisableFailed": "无法备份未保存的会话。在同一页面重新启用可能恢复，但刷新可能导致丢失。"
 }

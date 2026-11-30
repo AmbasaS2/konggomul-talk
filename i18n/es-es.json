@@ -274,5 +274,10 @@
   "konggomul.error.generationUnavailable": "La función de generación de SillyTavern no está disponible.",
   "konggomul.group.operationFailed": "Error en una operación de chat grupal: {0}",
   "konggomul.group.exportFailed": "Error al exportar el chat grupal: {0}",
-  "konggomul.group.importFailed": "Error al importar el chat grupal: {0}"
+  "konggomul.group.importFailed": "Error al importar el chat grupal: {0}",
+  "konggomul.error.mainRequestPending": "La solicitud anterior de la API principal sigue en curso. La respuesta se canceló localmente. Espera a que termine antes de generar otra.",
+  "konggomul.error.importContextChanged": "Se canceló la importación porque cambió el personaje o el estado de la extensión. No se aplicaron datos de la copia.",
+  "konggomul.error.ambiguousLegacyOwner": "Algunas claves antiguas de personajes son ambiguas. Sus archivos se conservaron sin asignarlos. Expórtalos desde Limpieza de conversaciones > Restablecer por personaje y restáuralos manualmente.",
+  "konggomul.error.unsavedDisableBackup": "Las conversaciones sin guardar se conservaron en el archivo de recuperación verificado {0}. Consérvalo antes de recargar.",
+  "konggomul.error.unsavedDisableFailed": "No se pudo respaldar las conversaciones sin guardar. Reactivar en la misma página podría recuperarlas; recargar podría perderlas."
 }

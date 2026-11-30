@@ -274,5 +274,10 @@
   "konggomul.error.generationUnavailable": "SillyTavern の生成機能を利用できません。",
   "konggomul.group.operationFailed": "グループトークの操作に失敗しました：{0}",
   "konggomul.group.exportFailed": "グループトークのエクスポートに失敗しました：{0}",
-  "konggomul.group.importFailed": "グループトークのインポートに失敗しました：{0}"
+  "konggomul.group.importFailed": "グループトークのインポートに失敗しました：{0}",
+  "konggomul.error.mainRequestPending": "前のメインAPIリクエストがまだ処理中です。返信は画面上でキャンセルされました。処理が終わってから再生成してください。",
+  "konggomul.error.importContextChanged": "キャラクターまたは拡張機能の状態が変更されたため、インポートを中止しました。バックアップデータは適用されていません。",
+  "konggomul.error.ambiguousLegacyOwner": "一部の旧キャラクターキーの所有者を特定できません。ファイルは割り当てずに保持しました。会話データ整理 > キャラクター別リセットからエクスポートし、手動で復元してください。",
+  "konggomul.error.unsavedDisableBackup": "未保存の会話を検証済みの復旧ファイル {0} に保存しました。再読み込み前に保管してください。",
+  "konggomul.error.unsavedDisableFailed": "未保存の会話をバックアップできませんでした。同じページで再有効化すれば復旧できる場合がありますが、再読み込みで失われる可能性があります。"
 }
