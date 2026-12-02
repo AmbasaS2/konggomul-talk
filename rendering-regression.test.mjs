@@ -10,7 +10,6 @@ import { spawnSync } from 'node:child_process';
 // KONGGOMUL_TEST_CHROME=/path/to/chrome KONGGOMUL_TEST_JQUERY=/path/to/jquery.js
 // node --test rendering-regression.test.mjs
 const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-const stylesheet = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
 const chrome = process.env.KONGGOMUL_TEST_CHROME;
 const jquery = process.env.KONGGOMUL_TEST_JQUERY;
 const extract = name => {
@@ -26,11 +25,8 @@ const functions = [
   'reconcileMessageNodes','updateMessageNode','renderGroupMessages','renderMessages',
   'renderHome','renderRoomList','toggleRoomList','canRenderPanel','canRenderMessages',
   'setPanelVisible','setPanelCollapsed','renderAll','renderPendingQuote','syncComposerUI','setComposerBusy',
-  'normalizeDisplayPosition','rememberDockScroll','restoreDockScroll','clearDockHost','removeDockRestoreButton',
-  'ensureDockRestoreButton','refreshDockPlacement','syncPanelViewportRepairEvents','readDisplayPositionUI',
   'bindVariantNavigationHandlers','bindMessagePressHandlers','cancelMessageLongPress',
-  'switchAssistantVariant','scrollMessagesToBottom','hasMessageSelection','markCollapsedUnreadReply','clearCollapsedUnreadReply',
-  'restoreRoomDraft','clearRoomDraft','autoGrowInput',
+  'switchAssistantVariant','scrollMessagesToBottom','markCollapsedUnreadReply','clearCollapsedUnreadReply',
   'closeSettingsPanel','closeModePicker','hideContextMenu',
   'getActiveGenerationKeepLoadingId','isGenerationPlaceholderMessage','isOrphanGenerationPlaceholder',
 ].map(extract).join('\n');
@@ -39,18 +35,12 @@ const fixture = function () {
   const $ = window.jQuery;
   const panelEl = document.getElementById('tua-panel');
   const box = document.getElementById('tua-messages');
-  const settings = {collapsed:false,displayPosition:'floating'};
-  const THEMES = {konggomul:{titleIcon:'🐕'}};
-  const getTheme = () => THEMES.konggomul;
-  let dockHost = null, dockRestoreButton = null, dockScrollPosition = null;
+  const settings = {collapsed:false};
   let homeVisible = false, panelRenderPending = true, homeRenderPending = true, homeRoomEntries = null;
   let roomStateCharKey = 'alice', activeRoomId = 'same-id', roomState = {rooms:[]};
   let generationInFlight = false, activeGenerationTask = null, groupStartPending = false;
   let pendingQuote = null, messageLongPressState = null, messageLongPressTimer = null;
   let contextMenuEl = null, modePickerTargetRoomId = null, roomContextSuppressClick = false;
-  let contextMenuDocumentClickHandler = null;
-  const roomDrafts = new Map();
-  let composerDraftKey = null;
   let saves = 0, sortCalls = 0, menuCalls = [], callbacks = new Map(), nextTimer = 1;
   const MESSAGE_LONG_PRESS_MS = 850, MESSAGE_LONG_PRESS_MOVE_CANCEL_PX = 12;
   const avatar = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -84,15 +74,6 @@ const fixture = function () {
   const hydratePanelSettingsUI = () => {};
   const applyVisualSettings = () => panelEl.classList.toggle('tua-collapsed',settings.collapsed);
   const ensurePanel = () => {};
-  const bindRuntimeEvents = () => {};
-  const bindPanelViewportRepairEvents = () => {};
-  const unbindPanelViewportRepairEvents = () => {};
-  const updatePanelResizeObservation = () => {};
-  const stopDockResize = () => {};
-  const applyDockGeometry = () => {
-    dockHost.style.setProperty('--tua-dock-viewport','300px');
-    dockHost.style.setProperty('--tua-dock-rp-min','40px');
-  };
   const refreshSendButtonState = () => {};
   const hideRoomContextMenu = () => {};
   const openContextMenuForMessage = id => menuCalls.push(String(id));
@@ -116,7 +97,7 @@ const fixture = function () {
   const reset = (n, mode = 'kongtalk') => {
     $(box).empty(); delete box.dataset.renderRoom;
     panelEl.className='tua-visible';
-    settings.collapsed=false; settings.displayPosition='floating'; homeVisible=false; panelRenderPending=true;
+    settings.collapsed=false; homeVisible=false; panelRenderPending=true;
     homeRenderPending=true; homeRoomEntries=null;
     roomStateCharKey=mode==='groupTalk'?'group':'alice'; activeRoomId='same-id';
     roomState={rooms:[{id:activeRoomId,mode,title:'Room A',messages:Array.from({length:n},(_,i)=>({
@@ -124,7 +105,6 @@ const fixture = function () {
       ...(mode==='groupTalk'&&i%2?{speakerKey:'alice',speakerName:'Alice'}:{})
     }))}]};
     generationInFlight=false; activeGenerationTask=null; pendingQuote=null; saves=0; menuCalls=[];
-    composerDraftKey=null; roomDrafts.clear();
     callbacks.clear(); cancelMessageLongPress();
     $('#tua-room-list').removeClass('open').empty(); delete $('#tua-room-list')[0]._tuaRoomListMarkup;
     $('#tua-home-list').empty(); delete $('#tua-home-list')[0]._tuaHomeMarkup;
@@ -133,48 +113,6 @@ const fixture = function () {
   const rows = () => Array.from(box.children);
   const byId = id => rows().find(node => node.dataset.id===id);
   const unchanged = old => old.forEach(node => eq(byId(node.dataset.id),node,'retained message '+node.dataset.id));
-  bindMessagePressHandlers(box);
-  bindVariantNavigationHandlers(box);
-
-  run('draft restores by room and owner with no save', () => {
-    reset(4);
-    restoreRoomDraft();
-    const aliceKey=composerDraftKey;
-    roomDrafts.set(aliceKey,'draft for Alice');
-    roomStateCharKey='bob';
-    restoreRoomDraft();
-    eq($('#tua-input').val(),'','same room ID for Bob starts empty');
-    roomDrafts.set(composerDraftKey,'draft for Bob');
-    roomStateCharKey='alice';
-    restoreRoomDraft();
-    eq($('#tua-input').val(),'draft for Alice','Alice draft restored');
-    clearRoomDraft();
-    eq(roomDrafts.has(aliceKey),false,'sent draft removed');
-    eq(roomDrafts.size,1,'Bob draft remains');
-    eq(saves,0,'drafts stay in memory');
-  });
-
-  run('replies preserve reading position and DOM selection', () => {
-    reset(30);
-    renderMessages();
-    box.scrollTop=90;
-    const room=getActiveRoom();
-    room.messages.push({id:'next',role:'assistant',content:'Next'});
-    renderMessages();
-    eq(box.scrollTop,90,'reader above bottom stays put');
-    box.scrollTop=box.scrollHeight;
-    const before=box.scrollTop;
-    const range=document.createRange();
-    range.selectNodeContents(byId('next'));
-    const selection=window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    room.messages.push({id:'after',role:'assistant',content:'After'});
-    renderMessages();
-    eq(box.scrollTop,before,'selection prevents bottom following');
-    eq(selection.toString().includes('Next'),true,'selected text remains');
-    selection.removeAllRanges();
-  });
   const observe = node => { const observer = new MutationObserver(()=>{});observer.observe(node,{childList:true,subtree:true,attributes:true,characterData:true});return observer; };
   // The exact scroll cancellation binding installed once by ensurePanel.
   $(box).on('scroll.tuaPressCancel',cancelMessageLongPress);
@@ -211,11 +149,10 @@ const fixture = function () {
   run('variant clicks preserve avatar, bubble, navigation and old handlers',()=>{
     reset(25); const m=getActiveRoom().messages[23];m.variants=['first','second'];m.variantIndex=0;m.content='first';
     renderMessages(); const old=rows(), node=byId('m23'), name=node.querySelector('.tua-msg-name'), bubble=node.querySelector('.tua-bubble'), nav=node.querySelector('.tua-variant-nav'), next=nav.querySelector('[data-variant-direction="1"]');
-    const eventCount=window.jQuery._data(box,'events').click.length;
-    eq(window.jQuery._data(next,'events'),undefined,'variant button needs no direct handlers');
+    const eventCount=window.jQuery._data(next,'events').click.length;
     next.click(); unchanged(old);eq(node.querySelector('.tua-msg-name'),name,'name identity');eq(node.querySelector('.tua-bubble'),bubble,'bubble identity');eq(node.querySelector('.tua-variant-nav'),nav,'nav identity');eq(nav.querySelector('[data-variant-direction="1"]'),next,'button identity');
     eq(bubble.textContent,'second','swiped content');eq(nav.querySelector('span').textContent,'2/2','counter');eq(saves,1,'one save');
-    renderMessages();eq(window.jQuery._data(box,'events').click.length,eventCount,'no repeated binding');
+    renderMessages();eq(window.jQuery._data(next,'events').click.length,eventCount,'no repeated binding');
     next.click();eq(bubble.textContent,'first','second swipe');eq(saves,2,'one additional save');
     generationInFlight=true;setComposerBusy(true);check(next.disabled,'busy disables nav');
     generationInFlight=false;setComposerBusy(false);check(!next.disabled,'completion enables nav');
@@ -264,26 +201,14 @@ const fixture = function () {
   run('mobile pointer press, move/scroll cancellation, PC contextmenu and event reuse',()=>{
     reset(25);renderMessages();const node=byId('m23');
     const fire=(type,extra={})=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'touch',button:0,buttons:1,clientX:20,clientY:20,...extra}));
-    const original=window.jQuery._data(box,'events').pointerdown[0].handler;
-    renderMessages();renderMessages();
-    eq(window.jQuery._data(node,'events'),undefined,'message needs no direct gesture handlers');
-    eq(window.jQuery._data(box,'events').pointerdown.length,2,'press and variant share container bindings');
-    eq(window.jQuery._data(box,'events').pointerdown[0].handler,original,'same handler');
+    const original=window.jQuery._data(node,'events').pointerdown[0].handler;
+    renderMessages();renderMessages();eq(window.jQuery._data(node,'events').pointerdown.length,1,'one pointer handler');eq(window.jQuery._data(node,'events').pointerdown[0].handler,original,'same handler');
     fire('pointerdown');fire('pointermove',{clientX:50});flushTimers();eq(menuCalls.length,0,'move cancels');
     fire('pointerdown');box.dispatchEvent(new Event('scroll'));flushTimers();eq(menuCalls.length,0,'scroll cancels');
     fire('pointerdown');fire('pointerup');flushTimers();eq(menuCalls.length,0,'release cancels');
     fire('pointerdown');flushTimers();eq(menuCalls.join(','),'m23','long press');
     node.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:20,clientY:20}));eq(menuCalls.join(','),'m23,m23','PC right click');
     fire('pointerdown');getActiveRoom().messages=getActiveRoom().messages.filter(m=>m.id!=='m23');renderMessages();flushTimers();eq(menuCalls.length,2,'deleted pressed row cancels');
-  });
-  run('one thousand messages share a fixed number of gesture handlers',()=>{
-    reset(1000);
-    const count=()=>Object.values(window.jQuery._data(box,'events')).reduce((sum,handlers)=>sum+handlers.length,0);
-    const before=count();
-    renderMessages();
-    eq(rows().length,1000,'all long-room nodes rendered');
-    eq(count(),before,'the container still has the same number of handlers');
-    check(rows().every(node=>!window.jQuery._data(node,'events')),'no message row has a gesture binding');
   });
   run('group turns retain earlier messages and scroll position; minimized delivery keeps unread badge',()=>{
     reset(40,'groupTalk');renderAll();const old=rows();box.scrollTop=75;const top=box.scrollTop;
@@ -299,109 +224,6 @@ const fixture = function () {
     eq(byId('m1').querySelector('.tua-quoted-message b').textContent,'Reply to A&B','escaped quote label');
     eq(byId('m1').querySelector('.tua-quoted-message span').textContent,'quoted <tag>','escaped quote body');
   });
-  run('docking reuses the panel, composer, rows, and restore control',()=>{
-    reset(30);
-    renderAll();
-    box.scrollTop=255;
-    const row=byId('m8'), input=document.getElementById('tua-input');
-    const title=document.getElementById('tua-active-room-title'), form=document.getElementById('form_sheld');
-    const roomTools=document.getElementById('tua-pin-room').closest('.tua-roombar-wrap');
-    const roomList=document.getElementById('tua-room-list');
-    const host=form.parentElement;
-    input.value='Unsent draft';
-    const place=value=>{$('#tua-display-position').val(value);readDisplayPositionUI();};
-    place('above');
-    eq(panelEl.nextElementSibling,form,'above native composer');
-    eq(title.parentElement.className,'tua-dock-room-title','same room title in dock header');
-    eq(document.getElementById('tua-settings-open').nextElementSibling.id,'tua-collapse','docked settings precedes minimize');
-    eq(roomTools.parentElement,roomList,'management actions live inside the room picker');
-    toggleRoomList(true);
-    eq(title.getAttribute('aria-expanded'),'true','room title announces its expanded state');
-    getActiveRoom().title='Updated name'; renderRoomList();
-    eq(roomList.firstElementChild,roomTools,'rebuilding entries keeps the bound management controls');
-    toggleRoomList(false);
-    eq(title.getAttribute('aria-expanded'),'false','room title announces its collapsed state');
-    place('below');
-    eq(panelEl.previousElementSibling,form,'below native composer');
-    eq(box.scrollTop,255,'preserved read position');
-    eq(byId('m8'),row,'same message DOM');
-    setPanelCollapsed(true);
-    eq(panelEl.parentElement,document.body,'collapsed panel leaves native layout');
-    eq(host.style.getPropertyValue('--tua-dock-viewport'),'','collapsed host viewport restored');
-    const restore=document.getElementById('tua-dock-restore');
-    eq(restore.parentElement.id,'leftSendForm','native restore icon');
-    eq(restore.previousElementSibling.id,'options_button','restore follows the native menu');
-    eq(restore.type,'button','never submits the RP input');
-    restore.click();
-    eq(panelEl.previousElementSibling,form,'restore uses last position');
-    eq(box.scrollTop,255,'restore keeps reading position');
-    eq(input.value,'Unsent draft','restore keeps draft');
-    eq(document.querySelectorAll('#tua-dock-restore').length,0,'no stale restore control');
-    setPanelVisible(false);
-    eq(panelEl.parentElement,document.body,'closed panel leaves native layout');
-    check(!host.classList.contains('tua-dock-host'),'closed host class removed');
-    setPanelVisible(true);
-    eq(panelEl.previousElementSibling,form,'menu reopen uses saved placement');
-    place('floating');
-    eq(panelEl.parentElement,document.body,'floating location restored');
-    eq(title.parentElement.className,'tua-roombar','original title location restored');
-    eq(title.closest('.tua-roombar-wrap'),roomTools,'floating toolbar and handlers restored');
-    eq(document.getElementById('tua-collapse').nextElementSibling.id,'tua-settings-open','floating header keeps original control order');
-    eq(saves,0,'presentation changes do not write room data');
-  });
-  run('mobile dock uses one Home scroll and a compact native restore icon', () => {
-    const frame = document.createElement('iframe');
-    frame.style.cssText = 'width:375px;height:600px;border:0';
-    document.body.append(frame);
-    try {
-      const child = frame.contentDocument;
-      const style = child.createElement('style');
-      style.textContent = window.kongDockStyles;
-      child.head.append(style);
-      const cards = ['First','Second','Third','Last'].map(title => `
-        <button class="tua-home-room"><span class="tua-home-room-icon">🍈</span>
-          <span class="tua-home-room-copy"><b>${title}</b><small>Kongtalk · Moka</small>
-          <span class="tua-home-room-preview">Room preview</span></span></button>`).join('');
-      child.body.innerHTML = `<div id="tua-panel" class="tua-visible tua-docked tua-home-active"
-        data-tua-theme="melonSoda" style="--tua-font-size:12px;--tua-dock-height:245px">
-        <div class="tua-window"><div class="tua-header">Kongtalk</div><div id="tua-home" class="tua-home">
-        <button id="tua-home-new">New conversation</button><div class="tua-home-list-heading">Rooms</div>
-        <div class="tua-home-search-wrap"><input id="tua-home-search" type="search" placeholder="Find rooms"></div>
-        <div id="tua-home-list" class="tua-home-list">${cards}</div></div></div></div>
-        <div id="leftSendForm" style="--iriver-send-control-size:31px">
-          <button type="button" id="tua-dock-restore">🍈</button></div>
-        <div id="tua-settings" class="tua-settings-mini" style="width:420px">
-          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="position">Display position</label>
-          <div class="tua-profile-row"><select id="position"><option>Above input</option></select></div></div>
-          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="profile">Connection profile</label>
-          <div class="tua-profile-row"><select id="profile"><option>A long dedicated connection profile name</option></select></div></div>
-        </div>`;
-      const panel = child.getElementById('tua-panel');
-      const home = child.getElementById('tua-home');
-      const list = child.getElementById('tua-home-list');
-      const view = frame.contentWindow;
-      eq(view.getComputedStyle(home).overflowY,'auto','dock Home owns scroll');
-      check(list.firstElementChild.getBoundingClientRect().bottom <= home.getBoundingClientRect().bottom,
-        'first room card is fully visible at the normal dock height');
-      panel.style.setProperty('--tua-dock-height','140px');
-      check(home.scrollHeight > home.clientHeight,'whole view can scroll at short heights');
-      home.scrollTop = home.scrollHeight;
-      check(list.lastElementChild.getBoundingClientRect().bottom <= home.getBoundingClientRect().bottom + 1,
-        'last room card is reachable even at short heights');
-      eq(list.scrollTop,0,'room list is not a nested scroller in dock');
-      const restore = child.getElementById('tua-dock-restore');
-      eq(view.getComputedStyle(restore).fontSize,'14px','mobile restore icon matches the native glyph scale');
-      eq(restore.getBoundingClientRect().height,31,'mobile restore keeps the native toolbar height');
-      panel.classList.remove('tua-docked');
-      eq(view.getComputedStyle(list).overflowY,'auto','floating Home keeps its room-list scroll');
-      const position = child.getElementById('position').getBoundingClientRect();
-      const profile = child.getElementById('profile').getBoundingClientRect();
-      eq(position.width,profile.width,'settings dropdowns share the same width');
-      eq(position.left,profile.left,'settings dropdowns align on the same left edge');
-    } finally {
-      frame.remove();
-    }
-  });
   document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify(results))));
 };
 
@@ -415,28 +237,24 @@ test('rendering does not add observers, intervals, or persistence to node reconc
 });
 
 test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ? 'Set KONGGOMUL_TEST_CHROME and KONGGOMUL_TEST_JQUERY for browser integration' : false}, async t=>{
-  const dir=fs.mkdtempSync(path.join(process.env.KONGGOMUL_TEST_TMP || os.tmpdir(),'konggomul-browser-test-'));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'konggomul-browser-test-'));
   try {
     const fixtureSource=fixture.toString();
     const body=fixtureSource.slice(fixtureSource.indexOf('{')+1,fixtureSource.lastIndexOf('}'));
     const script='(function(){\n'+functions+'\n'+body+'\n})();';
     const html='<!doctype html><meta charset="utf-8"><style>#tua-messages{height:140px;overflow:auto}.tua-msg{min-height:30px}</style>'+
-      '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"><div id="options_button"></div><div id="extensionsMenuButton"></div></div><textarea id="send_textarea"></textarea></div></div>'+
-      '<select id="tua-display-position"><option>floating</option><option>above</option><option>below</option></select>'+
       '<div id="tua-panel"><button id="tua-home-button"></button><div id="tua-home"><input id="tua-home-search"><button id="tua-home-search-clear"></button><div id="tua-home-list"></div></div>'+
-      '<div class="tua-header"><span class="tua-dock-room-title" hidden></span><div class="tua-header-actions"><button id="tua-collapse"></button><button id="tua-settings-open"></button></div><div id="tua-dock-resize" hidden></div></div>'+
-      '<div class="tua-roombar-wrap"><div class="tua-roombar"><button id="tua-active-room-title"></button><button id="tua-pin-room"></button></div></div>'+
-      '<span id="tua-char-name"></span><span id="tua-mode-badge"></span><div id="tua-room-list"></div>'+
+      '<span id="tua-char-name"></span><span id="tua-mode-badge"></span><button id="tua-active-room-title"></button><button id="tua-pin-room"></button><div id="tua-room-list"></div>'+
       '<div id="tua-in-panel-settings"></div><div id="tua-mode-picker"></div><div id="tua-messages"></div><div id="tua-reply-preview"></div>'+
       '<textarea id="tua-input"></textarea><button id="tua-group-show-all"></button></div><pre id="result"></pre>'+
-      '<script>'+fs.readFileSync(jquery,'utf8').replace(/<\/script/gi,'<\\/script')+'</script><script>window.kongDockStyles='+JSON.stringify(stylesheet).replace(/<\/script/gi,'<\\/script')+';'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
+      '<script>'+fs.readFileSync(jquery,'utf8').replace(/<\/script/gi,'<\\/script')+'</script><script>'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
     const file=path.join(dir,'fixture.html');fs.writeFileSync(file,html);
-    const result=spawnSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+file],{encoding:'utf8',timeout:90000,maxBuffer:10*1024*1024});
+    const result=spawnSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+file],{encoding:'utf8',timeout:45000,maxBuffer:10*1024*1024});
     assert.equal(result.status,0,result.error?.message || result.stderr);
     const match=result.stdout.match(/<pre id="result">([A-Za-z0-9+/=]+)<\/pre>/);
     assert.ok(match,'browser fixture did not finish');
     const cases=JSON.parse(Buffer.from(match[1],'base64').toString('utf8'));
-    assert.equal(cases.length,16);
+    assert.equal(cases.length,11);
     for(const result of cases) await t.test(result.name,()=>assert.ok(result.pass,result.error));
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });

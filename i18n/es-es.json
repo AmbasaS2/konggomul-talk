@@ -1,9 +1,4 @@
 {
-  "konggomul.dock.position": "Posición en pantalla",
-  "konggomul.dock.floating": "Flotante",
-  "konggomul.dock.above": "Encima del campo",
-  "konggomul.dock.below": "Debajo del campo",
-  "konggomul.dock.resize": "Ajustar la altura del panel acoplado",
   "konggomul.app.title": "Konggomul Talk",
   "konggomul.app.short": "Kongtalk",
   "konggomul.app.settings": "Configuración de Konggomul Talk",

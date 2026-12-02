@@ -12,7 +12,7 @@ const extract = (start, end) => {
   return source.slice(a, b);
 };
 const helpers = extract("function getKongtalkPresetPrompts(", "\nasync function generateWithSelectedProfile(");
-const request = extract("async function generateWithSelectedProfile(", "\nfunction sanitizeAssistantReply");
+const request = extract("async function generateWithSelectedProfile(", "\n\n\nfunction sanitizeAssistantReply");
 const tails = extract("function appendTailToMessages(", "\nasync function refreshProfiles(");
 const create = new Function('deps', helpers + '\n' + tails + '\n' + request + `
   const {ctx, getSettings, resolveSelectedConnectionProfileFresh, getGlobalGroupSettings,
