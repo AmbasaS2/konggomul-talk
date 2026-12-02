@@ -39,6 +39,17 @@ function setup(mode, messages) {
   };
 }
 
+test('RP Assist gives the selected OOC format priority only on an explicit request', async () => {
+  const text = 'OOC로 짧게. 다음 장면을 쓰지 말고 리사의 침묵을 설명해 줘.';
+  const rp = await setup('rpAssistant', []).reply(text);
+  assert.match(rp.prompt, /If they ask you to write OOC[\s\S]*entire reply as \(OOC: \.\.\.\)[\s\S]*quotation of OOC is ordinary conversation/);
+  assert.doesNotMatch(rp.prompt, /Answer now\. Reply as direct chat only/);
+  const ordinary = await setup('rpAssistant', []).reply('리사가 조각을 주운 장면에서 다음 턴을 어떻게 이어갈까?');
+  assert.match(ordinary.prompt, /Reply as direct chat only/);
+  const chat = await setup('kongtalk', []).reply('등잔은 누가 주웠어?');
+  assert.doesNotMatch(chat.prompt, /entire reply as \(OOC:/);
+});
+
 for (const mode of ['parallel', 'parallelClassic']) {
   test(`${mode} separates show reference, room turns, and the latest quoted message`, async () => {
     const latest = {

@@ -305,6 +305,8 @@ const fixture = function () {
     box.scrollTop=255;
     const row=byId('m8'), input=document.getElementById('tua-input');
     const title=document.getElementById('tua-active-room-title'), form=document.getElementById('form_sheld');
+    const roomTools=document.getElementById('tua-pin-room').closest('.tua-roombar-wrap');
+    const roomList=document.getElementById('tua-room-list');
     const host=form.parentElement;
     input.value='Unsent draft';
     const place=value=>{$('#tua-display-position').val(value);readDisplayPositionUI();};
@@ -312,6 +314,13 @@ const fixture = function () {
     eq(panelEl.nextElementSibling,form,'above native composer');
     eq(title.parentElement.className,'tua-dock-room-title','same room title in dock header');
     eq(document.getElementById('tua-settings-open').nextElementSibling.id,'tua-collapse','docked settings precedes minimize');
+    eq(roomTools.parentElement,roomList,'management actions live inside the room picker');
+    toggleRoomList(true);
+    eq(title.getAttribute('aria-expanded'),'true','room title announces its expanded state');
+    getActiveRoom().title='Updated name'; renderRoomList();
+    eq(roomList.firstElementChild,roomTools,'rebuilding entries keeps the bound management controls');
+    toggleRoomList(false);
+    eq(title.getAttribute('aria-expanded'),'false','room title announces its collapsed state');
     place('below');
     eq(panelEl.previousElementSibling,form,'below native composer');
     eq(box.scrollTop,255,'preserved read position');
@@ -321,6 +330,7 @@ const fixture = function () {
     eq(host.style.getPropertyValue('--tua-dock-viewport'),'','collapsed host viewport restored');
     const restore=document.getElementById('tua-dock-restore');
     eq(restore.parentElement.id,'leftSendForm','native restore icon');
+    eq(restore.previousElementSibling.id,'options_button','restore follows the native menu');
     eq(restore.type,'button','never submits the RP input');
     restore.click();
     eq(panelEl.previousElementSibling,form,'restore uses last position');
@@ -335,6 +345,7 @@ const fixture = function () {
     place('floating');
     eq(panelEl.parentElement,document.body,'floating location restored');
     eq(title.parentElement.className,'tua-roombar','original title location restored');
+    eq(title.closest('.tua-roombar-wrap'),roomTools,'floating toolbar and handlers restored');
     eq(document.getElementById('tua-collapse').nextElementSibling.id,'tua-settings-open','floating header keeps original control order');
     eq(saves,0,'presentation changes do not write room data');
   });
@@ -410,7 +421,7 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
     const body=fixtureSource.slice(fixtureSource.indexOf('{')+1,fixtureSource.lastIndexOf('}'));
     const script='(function(){\n'+functions+'\n'+body+'\n})();';
     const html='<!doctype html><meta charset="utf-8"><style>#tua-messages{height:140px;overflow:auto}.tua-msg{min-height:30px}</style>'+
-      '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"></div><textarea id="send_textarea"></textarea></div></div>'+
+      '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"><div id="options_button"></div><div id="extensionsMenuButton"></div></div><textarea id="send_textarea"></textarea></div></div>'+
       '<select id="tua-display-position"><option>floating</option><option>above</option><option>below</option></select>'+
       '<div id="tua-panel"><button id="tua-home-button"></button><div id="tua-home"><input id="tua-home-search"><button id="tua-home-search-clear"></button><div id="tua-home-list"></div></div>'+
       '<div class="tua-header"><span class="tua-dock-room-title" hidden></span><div class="tua-header-actions"><button id="tua-collapse"></button><button id="tua-settings-open"></button></div><div id="tua-dock-resize" hidden></div></div>'+
