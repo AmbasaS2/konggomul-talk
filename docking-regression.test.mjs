@@ -21,7 +21,21 @@ test('legacy or invalid placement stays floating and dock height leaves space fo
   assert.equal(normalizeDisplayPosition('above'), 'above');
   assert.equal(normalizeDisplayPosition('below'), 'below');
   assert.deepEqual(getDockHeightLimits(660, 60), { min:128, max:504, room:96, preferred:228 });
-  assert.deepEqual(getDockHeightLimits(220, 90), { min:89, max:89, room:41, preferred:49 });
+  assert.deepEqual(getDockHeightLimits(220, 90), { min:90, max:90, room:40, preferred:49 });
+  assert.deepEqual(getDockHeightLimits(190, 87), { min:90, max:90, room:13, preferred:39 });
+  assert.deepEqual(getDockHeightLimits(170, 87), { min:83, max:83, room:0, preferred:32 });
+});
+
+test('dock context menus fit the visible keyboard viewport without changing floating menus', () => {
+  const menu = { style: {}, classList: { add() {} }, getBoundingClientRect: () => ({ width: 150, height: 130 }) };
+  const browser = { innerWidth: 375, innerHeight: 812 };
+  const getViewportBounds = () => ({ left: 0, top: 180, width: 375, height: 220 });
+  const makeMenu = new Function('window', 'dockHost', 'getViewportBounds',
+    extract('showContextMenuAt') + '\nreturn showContextMenuAt;');
+  makeMenu(browser, {}, getViewportBounds)(menu, 350, 395);
+  assert.deepEqual(menu.style, { maxHeight:'212px', overflowY:'auto', left:'221px', top:'266px' });
+  makeMenu(browser, null, getViewportBounds)(menu, 350, 395);
+  assert.deepEqual(menu.style, { maxHeight:'', overflowY:'', left:'221px', top:'395px' });
 });
 
 test('Kong Enter stays out of global RP shortcuts and preserves IME and Shift+Enter', () => {

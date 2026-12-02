@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 // KONGGOMUL_TEST_CHROME=/path/to/chrome KONGGOMUL_TEST_JQUERY=/path/to/jquery.js
 // node --test rendering-regression.test.mjs
 const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+const stylesheet = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
 const chrome = process.env.KONGGOMUL_TEST_CHROME;
 const jquery = process.env.KONGGOMUL_TEST_JQUERY;
 const extract = name => {
@@ -310,6 +311,7 @@ const fixture = function () {
     place('above');
     eq(panelEl.nextElementSibling,form,'above native composer');
     eq(title.parentElement.className,'tua-dock-room-title','same room title in dock header');
+    eq(document.getElementById('tua-settings-open').nextElementSibling.id,'tua-collapse','docked settings precedes minimize');
     place('below');
     eq(panelEl.previousElementSibling,form,'below native composer');
     eq(box.scrollTop,255,'preserved read position');
@@ -333,7 +335,61 @@ const fixture = function () {
     place('floating');
     eq(panelEl.parentElement,document.body,'floating location restored');
     eq(title.parentElement.className,'tua-roombar','original title location restored');
+    eq(document.getElementById('tua-collapse').nextElementSibling.id,'tua-settings-open','floating header keeps original control order');
     eq(saves,0,'presentation changes do not write room data');
+  });
+  run('mobile dock uses one Home scroll and a compact native restore icon', () => {
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'width:375px;height:600px;border:0';
+    document.body.append(frame);
+    try {
+      const child = frame.contentDocument;
+      const style = child.createElement('style');
+      style.textContent = window.kongDockStyles;
+      child.head.append(style);
+      const cards = ['First','Second','Third','Last'].map(title => `
+        <button class="tua-home-room"><span class="tua-home-room-icon">🍈</span>
+          <span class="tua-home-room-copy"><b>${title}</b><small>Kongtalk · Moka</small>
+          <span class="tua-home-room-preview">Room preview</span></span></button>`).join('');
+      child.body.innerHTML = `<div id="tua-panel" class="tua-visible tua-docked tua-home-active"
+        data-tua-theme="melonSoda" style="--tua-font-size:12px;--tua-dock-height:245px">
+        <div class="tua-window"><div class="tua-header">Kongtalk</div><div id="tua-home" class="tua-home">
+        <button id="tua-home-new">New conversation</button><div class="tua-home-list-heading">Rooms</div>
+        <div class="tua-home-search-wrap"><input id="tua-home-search" type="search" placeholder="Find rooms"></div>
+        <div id="tua-home-list" class="tua-home-list">${cards}</div></div></div></div>
+        <div id="leftSendForm" style="--iriver-send-control-size:31px">
+          <button type="button" id="tua-dock-restore">🍈</button></div>
+        <div id="tua-settings" class="tua-settings-mini" style="width:420px">
+          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="position">Display position</label>
+          <div class="tua-profile-row"><select id="position"><option>Above input</option></select></div></div>
+          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="profile">Connection profile</label>
+          <div class="tua-profile-row"><select id="profile"><option>A long dedicated connection profile name</option></select></div></div>
+        </div>`;
+      const panel = child.getElementById('tua-panel');
+      const home = child.getElementById('tua-home');
+      const list = child.getElementById('tua-home-list');
+      const view = frame.contentWindow;
+      eq(view.getComputedStyle(home).overflowY,'auto','dock Home owns scroll');
+      check(list.firstElementChild.getBoundingClientRect().bottom <= home.getBoundingClientRect().bottom,
+        'first room card is fully visible at the normal dock height');
+      panel.style.setProperty('--tua-dock-height','140px');
+      check(home.scrollHeight > home.clientHeight,'whole view can scroll at short heights');
+      home.scrollTop = home.scrollHeight;
+      check(list.lastElementChild.getBoundingClientRect().bottom <= home.getBoundingClientRect().bottom + 1,
+        'last room card is reachable even at short heights');
+      eq(list.scrollTop,0,'room list is not a nested scroller in dock');
+      const restore = child.getElementById('tua-dock-restore');
+      eq(view.getComputedStyle(restore).fontSize,'14px','mobile restore icon matches the native glyph scale');
+      eq(restore.getBoundingClientRect().height,31,'mobile restore keeps the native toolbar height');
+      panel.classList.remove('tua-docked');
+      eq(view.getComputedStyle(list).overflowY,'auto','floating Home keeps its room-list scroll');
+      const position = child.getElementById('position').getBoundingClientRect();
+      const profile = child.getElementById('profile').getBoundingClientRect();
+      eq(position.width,profile.width,'settings dropdowns share the same width');
+      eq(position.left,profile.left,'settings dropdowns align on the same left edge');
+    } finally {
+      frame.remove();
+    }
   });
   document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify(results))));
 };
@@ -348,7 +404,7 @@ test('rendering does not add observers, intervals, or persistence to node reconc
 });
 
 test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ? 'Set KONGGOMUL_TEST_CHROME and KONGGOMUL_TEST_JQUERY for browser integration' : false}, async t=>{
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'konggomul-browser-test-'));
+  const dir=fs.mkdtempSync(path.join(process.env.KONGGOMUL_TEST_TMP || os.tmpdir(),'konggomul-browser-test-'));
   try {
     const fixtureSource=fixture.toString();
     const body=fixtureSource.slice(fixtureSource.indexOf('{')+1,fixtureSource.lastIndexOf('}'));
@@ -357,19 +413,19 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
       '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"></div><textarea id="send_textarea"></textarea></div></div>'+
       '<select id="tua-display-position"><option>floating</option><option>above</option><option>below</option></select>'+
       '<div id="tua-panel"><button id="tua-home-button"></button><div id="tua-home"><input id="tua-home-search"><button id="tua-home-search-clear"></button><div id="tua-home-list"></div></div>'+
-      '<div class="tua-header"><span class="tua-dock-room-title" hidden></span><div class="tua-header-actions"></div><div id="tua-dock-resize" hidden></div></div>'+
+      '<div class="tua-header"><span class="tua-dock-room-title" hidden></span><div class="tua-header-actions"><button id="tua-collapse"></button><button id="tua-settings-open"></button></div><div id="tua-dock-resize" hidden></div></div>'+
       '<div class="tua-roombar-wrap"><div class="tua-roombar"><button id="tua-active-room-title"></button><button id="tua-pin-room"></button></div></div>'+
       '<span id="tua-char-name"></span><span id="tua-mode-badge"></span><div id="tua-room-list"></div>'+
       '<div id="tua-in-panel-settings"></div><div id="tua-mode-picker"></div><div id="tua-messages"></div><div id="tua-reply-preview"></div>'+
       '<textarea id="tua-input"></textarea><button id="tua-group-show-all"></button></div><pre id="result"></pre>'+
-      '<script>'+fs.readFileSync(jquery,'utf8').replace(/<\/script/gi,'<\\/script')+'</script><script>'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
+      '<script>'+fs.readFileSync(jquery,'utf8').replace(/<\/script/gi,'<\\/script')+'</script><script>window.kongDockStyles='+JSON.stringify(stylesheet).replace(/<\/script/gi,'<\\/script')+';'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
     const file=path.join(dir,'fixture.html');fs.writeFileSync(file,html);
-    const result=spawnSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+file],{encoding:'utf8',timeout:45000,maxBuffer:10*1024*1024});
+    const result=spawnSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+file],{encoding:'utf8',timeout:90000,maxBuffer:10*1024*1024});
     assert.equal(result.status,0,result.error?.message || result.stderr);
     const match=result.stdout.match(/<pre id="result">([A-Za-z0-9+/=]+)<\/pre>/);
     assert.ok(match,'browser fixture did not finish');
     const cases=JSON.parse(Buffer.from(match[1],'base64').toString('utf8'));
-    assert.equal(cases.length,15);
+    assert.equal(cases.length,16);
     for(const result of cases) await t.test(result.name,()=>assert.ok(result.pass,result.error));
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
