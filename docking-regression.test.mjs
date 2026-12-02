@@ -20,10 +20,14 @@ test('legacy or invalid placement stays floating and dock height leaves space fo
   assert.equal(normalizeDisplayPosition('left'), 'floating');
   assert.equal(normalizeDisplayPosition('above'), 'above');
   assert.equal(normalizeDisplayPosition('below'), 'below');
-  assert.deepEqual(getDockHeightLimits(660, 60), { min:128, max:504, room:96, preferred:228 });
-  assert.deepEqual(getDockHeightLimits(220, 90), { min:90, max:90, room:40, preferred:49 });
-  assert.deepEqual(getDockHeightLimits(190, 87), { min:90, max:90, room:13, preferred:39 });
-  assert.deepEqual(getDockHeightLimits(170, 87), { min:83, max:83, room:0, preferred:32 });
+  // Opening Quick Replies changes the RP input height, not the dock's default.
+  assert.deepEqual(getDockHeightLimits(644, 60, false), { min:145, max:488, room:96, preferred:245 });
+  assert.deepEqual(getDockHeightLimits(644, 120, false), { min:145, max:428, room:96, preferred:245 });
+  assert.deepEqual(getDockHeightLimits(644, 120, true), { min:158, max:428, room:96, preferred:245 });
+  assert.deepEqual(getDockHeightLimits(220, 90, true), { min:90, max:90, room:40, preferred:90 });
+  assert.deepEqual(getDockHeightLimits(190, 87, true), { min:90, max:90, room:13, preferred:90 });
+  assert.deepEqual(getDockHeightLimits(170, 87, true), { min:83, max:83, room:0, preferred:83 });
+  assert.deepEqual(getDockHeightLimits(150, 112, true), { min:100, max:100, room:32, preferred:100, overflow:true });
 });
 
 test('dock context menus fit the visible keyboard viewport without changing floating menus', () => {
@@ -36,6 +40,25 @@ test('dock context menus fit the visible keyboard viewport without changing floa
   assert.deepEqual(menu.style, { maxHeight:'212px', overflowY:'auto', left:'221px', top:'266px' });
   makeMenu(browser, null, getViewportBounds)(menu, 350, 395);
   assert.deepEqual(menu.style, { maxHeight:'', overflowY:'', left:'221px', top:'395px' });
+});
+
+test('an immovable keyboard-constrained grip preserves the saved dock height', () => {
+  const saves = [];
+  const limits = { min:100, max:100 };
+  const { startDockResize, resizeDockFromKeyboard } = new Function('measureDockHeightLimits', 'setDockHeight', 'saveDockHeight',
+    'const dockHost={}, dockResize=null, panelEl={offsetHeight:100};\n' +
+    extract('startDockResize') + '\n' + extract('resizeDockFromKeyboard') +
+    '\nreturn {startDockResize, resizeDockFromKeyboard};'
+  )(() => limits, value => Math.max(limits.min,Math.min(limits.max,value)), value => saves.push(value));
+  let captures = 0;
+  startDockResize({ button:0, currentTarget:{setPointerCapture() { captures++; }} });
+  const arrow = { key:'ArrowUp', preventDefault() {}, stopPropagation() {} };
+  resizeDockFromKeyboard(arrow);
+  assert.equal(captures, 0);
+  assert.deepEqual(saves, []);
+  limits.max = 200;
+  resizeDockFromKeyboard(arrow);
+  assert.deepEqual(saves, [108]);
 });
 
 test('Kong Enter stays out of global RP shortcuts and preserves IME and Shift+Enter', () => {

@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.6.1.** Open **Extensions settings → Konggomul Talk → Display position** to float the panel or dock it above or below the RP composer. Drag the dock's top edge to resize it. Minimize it to a theme icon beside the RP input. Floating is the default, and floating geometry and each dock height are saved independently.
+**Current version: 5.6.2.** Open **Extensions settings → Konggomul Talk → Display position** to float the panel or dock it above or below the RP composer. Drag the dock's top edge to resize it. Minimize it to a theme icon beside the RP input. Floating is the default, and floating geometry and each dock height are saved independently.
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.
@@ -95,7 +95,7 @@ You can switch positions with the panel open and keep your current room, draft, 
 | Control | Action |
 |---|---|
 | Panel header | Drag the floating panel to another position. |
-| `—` | Minimizes the panel. In docked mode, only the theme icon beside the RP input remains. |
+| `−` | Minimizes the panel. In docked mode, only the theme icon beside the RP input remains. |
 | `⚙` | Opens the panel settings. |
 | `×` | Closes the panel. You can reopen it from the Extensions menu. |
 | Minimized theme icon | Restores the panel. In floating mode, you can also drag the icon. |
@@ -105,8 +105,8 @@ You can switch positions with the panel open and keep your current room, draft, 
 
 | Control | Action |
 |---|---|
-| **Current room title** | Opens the current character's rooms alongside global Guest Talk rooms. |
-| `⋯` | Shows or hides the new-room, pin, and delete buttons. |
+| **Current room title** | Opens the current character's rooms alongside global Guest Talk rooms. When docked, the new-room, pin, and delete buttons are at the top of this list. |
+| `⋯` | In floating mode, shows or hides the new-room, pin, and delete buttons. |
 | `＋` | Selects a mode and creates a new room. |
 | `📌` | Pins or unpins the current room at the top of the list. |
 | `🗑️` | Deletes the current room. |
@@ -378,7 +378,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## 📥 설치 및 처음 사용하기
 
-**현재 버전: 5.6.1.** **확장 설정 → 콩고물 톡 → 표시 위치**에서 기본 플로팅 창을 그대로 쓰거나 RP 입력창 위·아래에 도킹할 수 있습니다. 도킹 영역 상단을 끌어 높이를 조절하고, 최소화하면 RP 입력창 옆에 테마 아이콘만 남습니다. 플로팅 창의 위치·크기와 위·아래 도킹 높이는 각각 저장됩니다.
+**현재 버전: 5.6.2.** **확장 설정 → 콩고물 톡 → 표시 위치**에서 기본 플로팅 창을 그대로 쓰거나 RP 입력창 위·아래에 도킹할 수 있습니다. 도킹 영역 상단을 끌어 높이를 조절하고, 최소화하면 RP 입력창 옆에 테마 아이콘만 남습니다. 플로팅 창의 위치·크기와 위·아래 도킹 높이는 각각 저장됩니다.
 
 **5.5.11 안정성 안내:** 기존의 소유자가 명확한 저장 키는 유지하고, 새 캐릭터의 손실성 아바타 키는 원본 식별자로 분리합니다. 소유자가 불명확한 과거 파일은 합치거나 삭제하지 않습니다. 대화 데이터 정리 → 캐릭터별 초기화 → 내보내기에서 파일을 확인한 뒤 해당 캐릭터에 수동 복원하세요. 지원 브라우저의 동일 출처 탭은 Web Locks로 저장을 직렬화하고 revision과 고유 쓰기 ID를 함께 확인합니다. 서버 파일 API에 기기 간 원자적 조건부 쓰기가 없으므로 서로 다른 기기의 동시 편집·초기화는 피하세요. 메인 API 취소는 화면에서 응답을 폐기하고 기존 요청 종료까지 콩고물톡의 새 요청을 막으며 본채팅을 중단하지 않습니다. 말투 메모는 묶어서 저장하고 입력 종료·방 전환·비활성화 시 마지막 변경을 저장합니다. 저장 실패 시 메모리에 남기고 비활성화할 때 검증된 복구 백업을 시도하나, 서버가 불통이면 새로고침 시 미저장 데이터가 유실될 수 있습니다.
 
@@ -462,7 +462,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 | 조작 | 기능 |
 |---|---|
 | 패널 상단 바 | 플로팅 창을 다른 위치로 끌어서 옮깁니다. |
-| `—` | 패널을 최소화합니다. 도킹 중에는 RP 입력창 옆에 테마 아이콘만 남습니다. |
+| `−` | 패널을 최소화합니다. 도킹 중에는 RP 입력창 옆에 테마 아이콘만 남습니다. |
 | `⚙` | 패널 설정을 엽니다. |
 | `×` | 패널을 닫습니다. 확장 메뉴에서 다시 열 수 있습니다. |
 | 접힌 테마 아이콘 | 패널을 다시 펼칩니다. 플로팅 상태에서는 아이콘을 끌어서 옮길 수도 있습니다. |
@@ -472,8 +472,8 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 | 조작 | 기능 |
 |---|---|
-| **현재 방 이름** | 현재 캐릭터의 대화방과 게스트톡 대화방 목록을 엽니다. |
-| `⋯` | 새 방, 고정, 삭제 버튼을 펼치거나 접습니다. |
+| **현재 방 이름** | 현재 캐릭터의 대화방과 게스트톡 대화방 목록을 엽니다. 도킹 중에는 목록 맨 위에 새 방·고정·삭제 버튼이 있습니다. |
+| `⋯` | 플로팅 창에서 새 방, 고정, 삭제 버튼을 펼치거나 접습니다. |
 | `＋` | 모드를 선택해 새 대화방을 만듭니다. |
 | `📌` | 현재 방을 목록 상단에 고정하거나 해제합니다. |
 | `🗑️` | 현재 방을 삭제합니다. |
