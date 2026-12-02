@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.6.11.** The original floating interface remains the default. To dock Konggomul Talk, choose a display position in the extension settings.
+**Current version: 5.6.12.** The original floating interface remains the default. To dock Konggomul Talk, choose a mode in the extension settings.
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.
@@ -64,12 +64,12 @@ Konggomul Talk automatically follows the **SillyTavern UI language**. No separat
 
 ## ⚙️ Extension Settings
 
-Manage the display position, minimized icon position, connection API, saved conversation cleanup, and debug logs under **Extensions → Konggomul Talk (콩고물 톡)**.
+Manage the display mode, dock position, connection API, saved conversation cleanup, and debug logs under **Extensions → Konggomul Talk (콩고물 톡)**.
 
 | Setting | Description |
 |---|---|
-| **Minimized icon position** | **Left** (after Extensions) or **Right** (before Send). Applies immediately when docked and minimized. Floating mode is unaffected. |
-| **Display position** | **Floating** (default), **Above input**, or **Below input**. In docked mode, drag the header outside its buttons to resize; minimize to the small theme icon beside the RP input and click it to restore. Closing removes the icon. Floating geometry and docked Home/conversation heights are saved independently for each dock position. |
+| **Mode selection** | **Floating mode** (default), **Docked mode (icon left)** or **Docked mode (icon right)**. The icon appears after Extensions or before Send, respectively. |
+| **Dock position** | **Above input** or **Below input**, shown only in docked mode. The last dock position is remembered when switching to floating mode. In docked mode, drag the header outside its buttons to resize; minimize to the small theme icon beside the RP input and click it to restore. Closing removes the icon. Floating geometry and docked Home/conversation heights are saved independently for each dock position. |
 | **Connection Profile (연결 프로필)** | Selects a connection profile saved in Connection Manager. Opening the settings or accessing the selector refreshes the list; deleted profiles are not kept in the active list. A missing selected profile is retained and never falls back to the main API. Leave it blank to use the current main API. |
 | **Conversation Data Cleanup (대화 데이터 정리)** | Choose **Reset all conversation data** (ordinary, Guest and Group Talk) or **Reset by character** (ordinary rooms of the selected character, including unmatched stored characters). A blank default room is shown without saving an empty file. Voice notes, main RP chats, theme and connection settings are kept. |
 | **🐞 Debug Logs (디버그 로그)** | Shows recent request and error information and lets you copy or clear the logs. |
@@ -86,7 +86,7 @@ Choose **Konggomul Talk** from the Extensions menu to open the panel.
 
 ### Floating and docked layouts
 
-Change **Display position** in the extension settings without reloading. The same panel and conversation are reused; the current room, draft and reading position are retained when switching layouts.
+Choose **Mode selection**, then **Dock position** (when docked) in extension settings without reloading. The same panel and conversation are reused; the current room, draft and reading position are retained when switching layouts.
 
 | Position | Layout |
 |---|---|
@@ -108,13 +108,13 @@ Drag an empty part of the header up to expand or down to fold the dock to just t
   <a href="assets/readme/guides/dock-compact-en.webp"><img src="assets/readme/guides/dock-compact-en.webp" alt="Header-only dock and minimized icon on the left or right of the RP input" width="390" /></a>
 </p>
 
-Minimizing is separate from folding: it returns the entire dock space to RP and leaves a small theme icon. Choose its position under **Minimized icon position** in the extension settings: **Left** (after Extensions, default) or **Right** (before Send). Click the icon to restore the panel; closing removes it.
+Minimizing is separate from folding: it returns the entire dock space to RP and leaves a small theme icon. Choose **Docked mode (icon left)** or **Docked mode (icon right)** under **Mode selection** in extension settings. Click the icon to restore the panel; closing removes it.
 
 <p align="center">
-  <a href="assets/readme/guides/dock-settings-en.webp"><img src="assets/readme/guides/dock-settings-en.webp" alt="Extension settings: display position and minimized icon position" width="390" /></a>
+  <a href="assets/readme/guides/dock-settings-en.webp"><img src="assets/readme/guides/dock-settings-en.webp" alt="Extension settings: mode selection and dock position" width="390" /></a>
 </p>
 
-*Dock examples: v5.6.11 rendered in a browser test environment with sample data and iRiver host styling. The host theme and device emoji appearance may differ.*
+*Dock examples: rendered in a browser test environment with sample data and iRiver host styling. The host theme and device emoji appearance may differ.*
 
 **Panel header**
 
@@ -404,7 +404,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## 📥 설치 및 처음 사용하기
 
-**현재 버전: 5.6.11.** 기존 플로팅 창이 기본값이며, 확장 설정에서 RP 입력창 위나 아래에 콩고물 톡을 배치할 수 있습니다.
+**현재 버전: 5.6.12.** 기존 플로팅 창이 기본값이며, 확장 설정에서 RP 입력창 위나 아래에 콩고물 톡을 배치할 수 있습니다.
 
 **5.5.11 안정성 안내:** 기존의 소유자가 명확한 저장 키는 유지하고, 새 캐릭터의 손실성 아바타 키는 원본 식별자로 분리합니다. 소유자가 불명확한 과거 파일은 합치거나 삭제하지 않습니다. 대화 데이터 정리 → 캐릭터별 초기화 → 내보내기에서 파일을 확인한 뒤 해당 캐릭터에 수동 복원하세요. 지원 브라우저의 동일 출처 탭은 Web Locks로 저장을 직렬화하고 revision과 고유 쓰기 ID를 함께 확인합니다. 서버 파일 API에 기기 간 원자적 조건부 쓰기가 없으므로 서로 다른 기기의 동시 편집·초기화는 피하세요. 메인 API 취소는 화면에서 응답을 폐기하고 기존 요청 종료까지 콩고물톡의 새 요청을 막으며 본채팅을 중단하지 않습니다. 말투 메모는 묶어서 저장하고 입력 종료·방 전환·비활성화 시 마지막 변경을 저장합니다. 저장 실패 시 메모리에 남기고 비활성화할 때 검증된 복구 백업을 시도하나, 서버가 불통이면 새로고침 시 미저장 데이터가 유실될 수 있습니다.
 
@@ -457,12 +457,12 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## ⚙️ 확장 설정
 
-**확장 설정 → 콩고물 톡**에서 표시 위치, 최소화 아이콘 위치, 연결 API, 저장된 대화 데이터 정리와 디버그 로그를 관리합니다.
+**확장 설정 → 콩고물 톡**에서 모드 선택, 도킹 위치, 연결 API, 저장된 대화 데이터 정리와 디버그 로그를 관리합니다.
 
 | 설정 | 설명 |
 |---|---|
-| **최소화 아이콘 위치** | **왼쪽**(확장 메뉴 뒤) 또는 **오른쪽**(전송 버튼 앞). 도킹 최소화 상태에서도 즉시 적용되며 플로팅에는 영향을 주지 않습니다. |
-| **표시 위치** | **플로팅**(기본값), **입력창 위**, **입력창 아래** 중 선택합니다. 도킹 상태에서는 상단바의 빈 부분을 끌어 높이를 조절하고, 최소화하면 RP 입력창 옆에 작은 테마 아이콘이 남습니다. 아이콘을 누르면 복원되고 닫으면 아이콘도 사라집니다. 플로팅 위치·크기와 위·아래 도킹의 홈·대화방 높이는 각각 저장됩니다. |
+| **모드 선택** | **플로팅 모드**(기본값), **도킹 모드 (아이콘 왼쪽)** 또는 **도킹 모드 (아이콘 오른쪽)**. 아이콘은 각각 확장 메뉴 뒤 또는 전송 버튼 앞에 표시됩니다. |
+| **도킹 위치** | 도킹 모드에서만 표시되며 **입력창 위**, **입력창 아래** 중 선택합니다. 플로팅으로 전환해도 마지막 도킹 위치를 기억합니다. 도킹 상태에서는 상단바의 빈 부분을 끌어 높이를 조절하고, 최소화하면 RP 입력창 옆에 작은 테마 아이콘이 남습니다. 아이콘을 누르면 복원되고 닫으면 아이콘도 사라집니다. 플로팅 위치·크기와 위·아래 도킹의 홈·대화방 높이는 각각 저장됩니다. |
 | **연결 프로필** | Connection Manager에 저장된 연결 프로필을 선택합니다. 비워두면 현재 메인 API를 사용합니다. |
 | **대화 데이터 정리** | **전체 데이터 초기화**(일반 콩톡·게스트톡·그룹톡) 또는 **캐릭터별 대화 초기화**(선택한 캐릭터의 일반 콩톡방)를 선택합니다. 설치된 캐릭터와 매칭되지 않는 저장 데이터도 선택할 수 있습니다. 빈 기본 방은 화면에만 만들며 빈 파일을 저장하지 않습니다. 말투 메모·메인 RP·테마·연결 설정은 유지됩니다. |
 | **🐞 디버그 로그** | 최근 요청과 오류 정보를 확인하고, 로그를 복사하거나 비웁니다. |
@@ -479,7 +479,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ### 플로팅과 도킹
 
-확장 설정의 **표시 위치**에서 새로고침 없이 배치를 변경할 수 있습니다. 같은 콩고물 톡 패널을 사용하므로 현재 방, 작성 중인 메시지와 읽던 위치가 유지됩니다.
+확장 설정의 **모드 선택**과 도킹 모드에서 표시되는 **도킹 위치**로 새로고침 없이 배치를 변경할 수 있습니다. 같은 콩고물 톡 패널을 사용하므로 현재 방, 작성 중인 메시지와 읽던 위치가 유지됩니다.
 
 | 표시 위치 | 화면 구성 |
 |---|---|
@@ -501,13 +501,13 @@ The panel position and size, theme, character voice note, coworker work note, re
   <a href="assets/readme/guides/dock-compact-ko.webp"><img src="assets/readme/guides/dock-compact-ko.webp" alt="상단바만 남긴 도킹 및 왼쪽·오른쪽 최소화 이모지" width="390" /></a>
 </p>
 
-최소화는 높이 접기와 별개입니다. 도킹 공간을 RP에 돌려주고 작은 테마 이모지만 남깁니다. 확장 설정의 **최소화 아이콘 위치**에서 **왼쪽**(확장 메뉴 뒤, 기본값) 또는 **오른쪽**(전송 버튼 앞)을 선택합니다. 이모지를 누르면 복원되고 닫으면 이모지도 사라집니다.
+최소화는 높이 접기와 별개입니다. 도킹 공간을 RP에 돌려주고 작은 테마 이모지만 남깁니다. 확장 설정의 **모드 선택**에서 **도킹 모드 (아이콘 왼쪽)** 또는 **도킹 모드 (아이콘 오른쪽)**을 선택합니다. 이모지를 누르면 복원되고 닫으면 이모지도 사라집니다.
 
 <p align="center">
-  <a href="assets/readme/guides/dock-settings-ko.webp"><img src="assets/readme/guides/dock-settings-ko.webp" alt="확장 설정의 표시 위치와 최소화 아이콘 위치" width="390" /></a>
+  <a href="assets/readme/guides/dock-settings-ko.webp"><img src="assets/readme/guides/dock-settings-ko.webp" alt="확장 설정의 모드 선택과 도킹 위치" width="390" /></a>
 </p>
 
-*도킹 예시: v5.6.11의 실제 코드와 스타일을 브라우저 테스트 환경에서 예시 데이터 및 아이리버 호스트 스타일로 렌더링했습니다. 기기별 이모지와 호스트 테마의 모양은 다를 수 있습니다.*
+*도킹 예시: 실제 코드와 스타일을 브라우저 테스트 환경에서 예시 데이터 및 아이리버 호스트 스타일로 렌더링했습니다. 기기별 이모지와 호스트 테마의 모양은 다를 수 있습니다.*
 
 **패널 상단**
 
