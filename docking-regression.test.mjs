@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+
+const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+
+function extract(name) {
+  const start = source.indexOf('function ' + name + '(');
+  const end = source.indexOf('\n}', start);
+  assert.ok(start >= 0 && end > start, name);
+  return source.slice(start, end + 2);
+}
+
+test('legacy or invalid placement stays floating and dock height leaves space for RP', () => {
+  const { normalizeDisplayPosition, getDockHeightLimits } = new Function(
+    extract('normalizeDisplayPosition') + '\n' + extract('getDockHeightLimits') +
+    '\nreturn {normalizeDisplayPosition,getDockHeightLimits};'
+  )();
+  assert.equal(normalizeDisplayPosition(undefined), 'floating');
+  assert.equal(normalizeDisplayPosition('left'), 'floating');
+  assert.equal(normalizeDisplayPosition('above'), 'above');
+  assert.equal(normalizeDisplayPosition('below'), 'below');
+  // Opening Quick Replies changes the RP input height, not the dock's default.
+  assert.deepEqual(getDockHeightLimits(644, 60, false), { min:145, max:488, room:96, preferred:245 });
+  assert.deepEqual(getDockHeightLimits(644, 120, false), { min:145, max:428, room:96, preferred:245 });
+  assert.deepEqual(getDockHeightLimits(644, 120, true), { min:158, max:428, room:96, preferred:245 });
+  assert.deepEqual(getDockHeightLimits(220, 90, true), { min:90, max:90, room:40, preferred:90 });
+  assert.deepEqual(getDockHeightLimits(190, 87, true), { min:90, max:90, room:13, preferred:90 });
+  assert.deepEqual(getDockHeightLimits(170, 87, true), { min:83, max:83, room:0, preferred:83 });
+  assert.deepEqual(getDockHeightLimits(150, 112, true), { min:100, max:100, room:32, preferred:100, overflow:true });
+});
+
+test('dock context menus fit the visible keyboard viewport without changing floating menus', () => {
+  const menu = { style: {}, classList: { add() {} }, getBoundingClientRect: () => ({ width: 150, height: 130 }) };
+  const browser = { innerWidth: 375, innerHeight: 812 };
+  const getViewportBounds = () => ({ left: 0, top: 180, width: 375, height: 220 });
+  const makeMenu = new Function('window', 'dockHost', 'getViewportBounds',
+    extract('showContextMenuAt') + '\nreturn showContextMenuAt;');
+  makeMenu(browser, {}, getViewportBounds)(menu, 350, 395);
+  assert.deepEqual(menu.style, { maxHeight:'212px', overflowY:'auto', left:'221px', top:'266px' });
+  makeMenu(browser, null, getViewportBounds)(menu, 350, 395);
+  assert.deepEqual(menu.style, { maxHeight:'', overflowY:'', left:'221px', top:'395px' });
+});
+
+test('an immovable keyboard-constrained grip preserves the saved dock height', () => {
+  const saves = [];
+  const limits = { min:100, max:100 };
+  const { startDockResize, resizeDockFromKeyboard } = new Function('measureDockHeightLimits', 'setDockHeight', 'saveDockHeight',
+    'const dockHost={}, dockResize=null, panelEl={offsetHeight:100};\n' +
+    extract('startDockResize') + '\n' + extract('resizeDockFromKeyboard') +
+    '\nreturn {startDockResize, resizeDockFromKeyboard};'
+  )(() => limits, value => Math.max(limits.min,Math.min(limits.max,value)), value => saves.push(value));
+  let captures = 0;
+  startDockResize({ button:0, currentTarget:{setPointerCapture() { captures++; }} });
+  const arrow = { key:'ArrowUp', preventDefault() {}, stopPropagation() {} };
+  resizeDockFromKeyboard(arrow);
+  assert.equal(captures, 0);
+  assert.deepEqual(saves, []);
+  limits.max = 200;
+  resizeDockFromKeyboard(arrow);
+  assert.deepEqual(saves, [108]);
+});
+
+test('Kong Enter stays out of global RP shortcuts and preserves IME and Shift+Enter', () => {
+  let sends = 0;
+  let sendOnEnter = true;
+  const handle = new Function('getSettings','closeSettingsPanel','closeRoomList','closeModePicker','sendCurrentInput',
+    extract('handleComposerKeydown') + '\nreturn handleComposerKeydown;'
+  )(() => ({ sendOnEnter }), () => {}, () => {}, () => {}, () => { sends++; });
+  const enter = (properties = {}) => {
+    const result = { stopped:false, prevented:false };
+    handle({ key:'Enter', stopPropagation:() => { result.stopped = true; },
+      preventDefault:() => { result.prevented = true; }, ...properties });
+    return result;
+  };
+  for (const event of [{ shiftKey:true }, { isComposing:true }, { keyCode:229 }, { originalEvent:{ isComposing:true } }]) {
+    assert.deepEqual(enter(event), { stopped:true, prevented:false });
+  }
+  assert.equal(sends, 0);
+  assert.deepEqual(enter({ ctrlKey:true }), { stopped:true, prevented:true });
+  assert.deepEqual(enter({ altKey:true }), { stopped:true, prevented:true });
+  sendOnEnter = false;
+  assert.deepEqual(enter(), { stopped:true, prevented:false });
+  assert.equal(sends, 2);
+});
+
+test('a dedicated request accepts new turns in the same RP but never a different thread or persona', () => {
+  const host = { characterId:1, chatId:'rp-a', chat:[] };
+  const person = { key:'persona-a' };
+  const { getCurrentRpSignature, isGenerationStorageContextCurrent } = new Function('host', 'person',
+    'const ctx=()=>host, getCurrentGuestPersonaBinding=()=>person, getCharKey=()=> "owner", isSharedRoomStore=()=>false;\n' +
+    'const lifecycleEnabled=true, cleanInProgress=false, lifecycleEpoch=2, persistenceEpoch=3, roomStateCharKey="owner", activeRoomId="room";\n' +
+    extract('getCurrentRpSignature') + '\n' + extract('isGenerationStorageContextCurrent') +
+    '\nreturn {getCurrentRpSignature,isGenerationStorageContextCurrent};'
+  )(host, person);
+  const task = { lifecycleEpoch:2, persistenceEpoch:3, requestCharKey:'owner', roomId:'room', personaKey:'persona-a' };
+  const shared = { ...task, rpSignature:getCurrentRpSignature() };
+  const dedicated = { ...task, rpSignature:getCurrentRpSignature(true), allowRpProgress:true };
+  host.chat.push({ message:'New RP turn' });
+  assert.equal(isGenerationStorageContextCurrent(shared), false);
+  assert.equal(isGenerationStorageContextCurrent(dedicated), true);
+  host.chatId = 'rp-b';
+  assert.equal(isGenerationStorageContextCurrent(dedicated), false);
+  host.chatId = 'rp-a';
+  person.key = 'persona-b';
+  assert.equal(isGenerationStorageContextCurrent(dedicated), false);
+});

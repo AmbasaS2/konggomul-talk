@@ -3272,7 +3272,7 @@ body.tua-panel-resizing-body {
   max-width: 100% !important;
 }
 
-#tua-settings #tua-setting-profile {
+#tua-settings :is(#tua-setting-profile, #tua-display-position) {
   min-width: 0 !important;
   max-width: min(100%, 320px) !important;
 }
@@ -4450,4 +4450,451 @@ body.tua-panel-resizing-body {
 .tua-cleanup-choice:focus-visible {
   outline: 2px solid currentColor !important;
   outline-offset: 2px;
+}
+
+/* The existing panel occupies one slot in SillyTavern's chat column. */
+#sheld.tua-dock-host[style*="--tua-dock-viewport:"] {
+  max-height: var(--tua-dock-viewport) !important;
+  min-height: 0 !important;
+}
+
+#sheld.tua-dock-host[style*="--tua-dock-viewport:"] > #form_sheld #send_textarea {
+  max-height: max(calc(var(--bottomFormBlockSize, 32px) + 2px), calc(var(--tua-dock-viewport) * .28)) !important;
+  overflow-y: auto !important;
+}
+
+#sheld.tua-dock-host[style*="--tua-dock-viewport:"] > #tua-panel .tua-messages {
+  padding-block: 3px !important;
+}
+
+#sheld.tua-dock-host > #chat {
+  flex: 1 1 0 !important;
+  min-height: var(--tua-dock-rp-min, min(56px, 18%)) !important;
+  order: 0 !important;
+}
+
+/* In a very short keyboard viewport, RP body padding must fit the room budget too. */
+#sheld.tua-dock-host.tua-dock-rp-tight > #chat {
+  padding-block: 0 !important;
+  border-block-width: 0 !important;
+}
+
+/* An expanded RP toolbar can leave too little room for even the two input rows. */
+#sheld.tua-dock-host.tua-dock-overflow {
+  overflow-y: auto !important;
+}
+
+#sheld.tua-dock-host.tua-dock-overflow > #tua-panel.tua-docked {
+  flex-shrink: 0 !important;
+}
+
+#sheld.tua-dock-host > #form_sheld {
+  flex: 0 0 auto !important;
+  order: 0 !important;
+}
+
+#tua-panel.tua-docked:not(.tua-collapsed) {
+  --tua-dock-header-height: 32px;
+  --tua-dock-button-width: 27px;
+  --tua-dock-button-height: 27px;
+  position: relative !important;
+  inset: auto !important;
+  box-sizing: border-box !important;
+  flex: 0 1 auto !important;
+  order: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: var(--tua-dock-height, 38%) !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  z-index: auto !important;
+}
+
+#tua-panel.tua-docked:not(.tua-collapsed) .tua-window {
+  box-sizing: border-box !important;
+  min-height: 0 !important;
+  border: 0 !important;
+  border-block: 1px solid var(--tua-line) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+#tua-panel.tua-docked.tua-collapsed,
+#tua-panel.tua-docked #tua-collapsed-button,
+#tua-panel.tua-docked #tua-resize-handle,
+#tua-panel:not(.tua-docked) .tua-dock-room-title,
+#tua-panel:not(.tua-docked) #tua-dock-resize,
+#tua-panel.tua-docked .tua-subtitle,
+#tua-panel.tua-docked:not(.tua-home-active) #tua-title-text,
+#tua-panel.tua-docked.tua-home-active .tua-dock-room-title,
+#tua-panel.tua-docked.tua-home-active #tua-home-button {
+  display: none !important;
+}
+
+#tua-panel.tua-docked:not(.tua-collapsed) .tua-header {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  box-sizing: border-box !important;
+  height: var(--tua-dock-header-height) !important;
+  min-height: var(--tua-dock-header-height) !important;
+  padding: 2px 7px !important;
+  gap: 5px !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+  background: var(--tua-header-a, var(--tua-bg)) !important;
+  border-bottom: 1px solid var(--tua-line) !important;
+  cursor: default !important;
+  touch-action: auto !important;
+}
+
+#tua-panel.tua-docked .tua-titlebox {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+#tua-panel.tua-docked .tua-title {
+  display: flex !important;
+  align-items: center;
+  gap: 5px;
+}
+
+#tua-panel.tua-docked #tua-title-icon {
+  flex: none;
+  font-size: 16px !important;
+}
+
+#tua-panel.tua-docked .tua-dock-room-title {
+  display: flex;
+  min-width: 0;
+}
+
+#tua-panel.tua-docked #tua-active-room-title::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(50% - 1px);
+  border-inline: 3px solid transparent;
+  border-block-start: 4px solid currentColor;
+  pointer-events: none;
+}
+
+#tua-panel.tua-docked #tua-active-room-title {
+  position: relative;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: var(--tua-dock-button-height);
+  padding: 0 11px 0 0 !important;
+  font-size: var(--tua-font-size) !important;
+  font-weight: 650 !important;
+  line-height: 1.25 !important;
+}
+
+#tua-panel.tua-docked .tua-header-actions {
+  gap: 2px !important;
+  flex: 0 0 auto;
+}
+
+#tua-panel.tua-docked #tua-room-list .tua-roombar-wrap,
+#tua-panel.tua-docked #tua-room-list .tua-roombar {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+  flex: none;
+}
+
+#tua-panel.tua-docked #tua-room-list .tua-room-actions {
+  width: 100% !important;
+  max-width: none !important;
+  flex: 1 1 auto !important;
+  gap: 4px !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  overflow: visible !important;
+  transition: none !important;
+}
+
+#tua-panel.tua-docked #tua-roombar-toggle {
+  display: none !important;
+}
+
+#tua-panel.tua-docked :is(.tua-header-actions button, .tua-room-actions button, #tua-active-room-title) {
+  border: 0 !important;
+  border-radius: 5px !important;
+  background: transparent !important;
+  color: var(--tua-text) !important;
+  box-shadow: none !important;
+}
+
+#tua-panel.tua-docked .tua-header-actions button {
+  width: var(--tua-dock-button-width) !important;
+  min-width: var(--tua-dock-button-width) !important;
+  height: var(--tua-dock-button-height) !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  padding: 0 !important;
+}
+
+#tua-panel.tua-docked :is(.tua-header-actions button, .tua-room-actions button, #tua-active-room-title):hover {
+  background: color-mix(in srgb, var(--tua-text) 10%, transparent) !important;
+}
+
+#tua-panel.tua-docked #tua-pin-room.active {
+  background: color-mix(in srgb, var(--tua-accent) 22%, transparent) !important;
+}
+
+#tua-panel.tua-docked .tua-header-actions button > .fa-solid { font-size: 15px; }
+
+#tua-panel.tua-docked #tua-room-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tua-dock-button-width) !important;
+  min-width: var(--tua-dock-button-width) !important;
+  height: var(--tua-dock-button-height) !important;
+  min-height: 0 !important;
+  flex: 0 0 auto;
+  padding: 0 !important;
+}
+
+#tua-panel.tua-docked .tua-input-row {
+  padding: 8px 10px !important;
+  gap: 7px !important;
+}
+
+#tua-panel.tua-docked #tua-input {
+  min-height: 37px !important;
+  max-height: clamp(37px, calc(var(--tua-dock-height, 170px) * .30), 6em) !important;
+  overflow-y: auto !important;
+}
+
+#tua-panel.tua-docked #tua-send {
+  width: 40px !important;
+  min-width: 40px !important;
+  max-width: 40px !important;
+  flex-basis: 40px !important;
+  height: 37px !important;
+  font-size: 16px !important;
+}
+
+/* At short dock heights, the Home controls and rooms need one scrollport. */
+#tua-panel.tua-docked.tua-home-active #tua-home {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+#tua-panel.tua-docked #tua-home-list {
+  flex: 0 0 auto;
+  overflow: visible !important;
+}
+
+/* These views use the space under the dock header while retaining the chat's
+   own scroll box and draft behind them. */
+#tua-panel.tua-docked .tua-window > :is(#tua-room-list, #tua-mode-picker, #tua-in-panel-settings).open {
+  position: absolute;
+  inset: var(--tua-dock-header-height) 0 0;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+#tua-panel.tua-docked.tua-fixed-scrollbar .tua-window > :is(#tua-room-list, #tua-mode-picker, #tua-in-panel-settings).open {
+  overflow-y: scroll !important;
+  scrollbar-gutter: stable !important;
+}
+
+#tua-panel.tua-docked :is(#tua-room-list, #tua-mode-picker, #tua-in-panel-settings).open ~ :is(#tua-messages, #tua-reply-preview, .tua-input-row) {
+  visibility: hidden;
+}
+
+#tua-panel.tua-docked #tua-mode-picker :is(#tua-guest-results, #tua-group-results) {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: min(160px, 30dvh);
+  overscroll-behavior: auto;
+}
+
+#tua-panel.tua-docked #tua-dock-resize:not([hidden]) {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60px;
+  height: 8px;
+  border-radius: 0 0 5px 5px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+#tua-panel.tua-docked #tua-dock-resize::after {
+  content: "";
+  width: 27px;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tua-text) 42%, transparent);
+}
+
+#tua-panel.tua-docked #tua-dock-resize:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--tua-text) 10%, transparent);
+}
+
+#leftSendForm > #tua-dock-restore {
+  --tua-dock-restore-size: var(--iriver-send-control-size, var(--bottomFormBlockSize, 27px));
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: var(--tua-dock-restore-size);
+  height: var(--tua-dock-restore-size);
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  font-size: min(19px, var(--bottomFormIconSize, 19px)) !important;
+  line-height: 1 !important;
+  opacity: .7;
+  cursor: pointer;
+}
+
+#leftSendForm > #tua-dock-restore[hidden] { display: none !important; }
+#leftSendForm > #tua-dock-restore:is(:hover, :focus-visible) { opacity: 1; }
+
+#tua-panel.tua-docked.tua-home-active #tua-home {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(45%, 1fr);
+  grid-template-rows: max-content max-content;
+  align-content: start;
+  gap: 4px 6px;
+  padding: 5px 7px;
+}
+
+#tua-panel.tua-docked #tua-home-new {
+  grid-column: 1;
+  grid-row: 1;
+  width: auto;
+  min-height: 30px;
+  padding: 3px 7px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#tua-panel.tua-docked .tua-home-list-heading { display: none; }
+
+#tua-panel.tua-docked .tua-home-search-wrap {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+#tua-panel.tua-docked #tua-home-search {
+  height: 30px;
+  min-height: 0;
+  padding: 3px 31px 3px 8px;
+}
+
+#tua-panel.tua-docked #tua-home-search-clear {
+  width: 23px;
+  height: 23px;
+  right: 4px;
+}
+
+#tua-panel.tua-docked #tua-home-list {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  gap: 4px;
+  padding: 0;
+}
+
+#tua-panel.tua-docked .tua-home-room {
+  min-height: 44px;
+  gap: 7px;
+  padding: 4px 7px;
+}
+
+#tua-panel.tua-docked .tua-home-room-icon {
+  flex-basis: 27px;
+  width: 27px;
+  height: 27px;
+  font-size: 15px;
+}
+
+#tua-panel.tua-docked .tua-home-room-copy {
+  display: grid;
+  grid-template-columns: fit-content(48%) minmax(0, 1fr);
+  gap: 1px 6px;
+  line-height: 1.2;
+}
+
+#tua-panel.tua-docked .tua-home-room-copy b { grid-column: 1 / -1; }
+
+@media (max-width: 640px), (pointer: coarse) {
+  #sheld.tua-dock-host {
+    max-height: calc(100dvh - var(--topBarBlockSize, 0px) - 1px) !important;
+  }
+
+  #tua-panel.tua-docked:not(.tua-collapsed) {
+    --tua-dock-header-height: 38px;
+    --tua-dock-button-width: 32px;
+    --tua-dock-button-height: 34px;
+  }
+
+  #sheld.tua-dock-host[style*="--tua-dock-viewport:"] > #tua-panel.tua-docked {
+    --tua-dock-header-height: clamp(28px, calc(var(--tua-dock-height) - 54px), 38px);
+    --tua-dock-button-height: calc(var(--tua-dock-header-height) - 4px);
+  }
+
+  #tua-panel.tua-docked:not(.tua-collapsed) .tua-header { padding: 1px 5px !important; gap: 3px !important; }
+  #tua-panel.tua-docked .tua-input-row { padding: 7px 8px !important; }
+  #tua-panel.tua-docked #tua-dock-resize:not([hidden]) { height: 10px; }
+  #tua-panel.tua-docked #tua-input { font-size: max(16px, var(--tua-font-size)) !important; }
+
+  #tua-panel.tua-docked #tua-messages { padding: 9px 10px !important; }
+
+  #sheld.tua-dock-rp-tight > #tua-panel .tua-input-row,
+  #sheld.tua-dock-rp-tight > #tua-panel #tua-messages {
+    min-height: 0 !important;
+    padding-block: 0 !important;
+  }
+
+  #sheld.tua-dock-rp-tight > #tua-panel #tua-input,
+  #sheld.tua-dock-rp-tight > #tua-panel #tua-send {
+    min-height: 28px !important;
+    max-height: max(28px, calc(var(--tua-dock-height) - var(--tua-dock-header-height) - 3px)) !important;
+    margin-block: 0 !important;
+  }
+
+  #tua-panel.tua-docked .tua-reply-preview { padding: 1px 7px; }
+
+  #tua-panel.tua-docked .tua-reply-preview-text {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+  }
+
+  #tua-panel.tua-docked .tua-reply-preview-text strong { max-width: 45%; }
+
+  #leftSendForm > #tua-dock-restore {
+    width: min(var(--tua-dock-restore-size), 24px);
+    font-size: min(14px, .9rem, var(--bottomFormIconSize, 14px)) !important;
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
+  }
 }

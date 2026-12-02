@@ -12,7 +12,7 @@ import { countRoomData } from './room-reset.js';
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.5.14';
+const EXTENSION_VERSION = '5.6.2';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -125,6 +125,11 @@ const UI_ENGLISH = Object.freeze({
   "panel.resize": "Resize panel",
   "panel.reopen": "Expand Konggomul Talk",
   "settings.profile": "Connection profile",
+  "dock.position": "Display position",
+  "dock.floating": "Floating",
+  "dock.above": "Above input",
+  "dock.below": "Below input",
+  "dock.resize": "Adjust docked panel height",
   "settings.cleanup": "Conversation data cleanup",
   "settings.debug": "Debug logs",
   "settings.copyLog": "Copy logs",
@@ -513,6 +518,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   panelHeight: PANEL_DEFAULT_HEIGHT,
   panelLeft: null,
   panelTop: null,
+  displayPosition: 'floating',
+  dockHeights: {},
   profileMode: 'current',
   selectedProfile: '',
   cachedProfiles: [],
@@ -549,9 +556,15 @@ let explicitRoomSelectionThisSession = false;
 const LAST_ROOM_MIRROR_KEY = 'konggomul-last-selected-room-v1';
 let pendingPersonaChoice = false;
 let pendingQuote = null;
+const roomDrafts = new Map();
+let composerDraftKey = null;
 let lastRequestPreview = null;
 let dataManageScope = 'character';
 let panelEl = null;
+let dockHost = null;
+let dockRestoreButton = null;
+let dockScrollPosition = null;
+let dockResize = null;
 let panelRenderPending = true;
 let homeRenderPending = true;
 let homeRoomEntries = null;
@@ -566,6 +579,7 @@ const MESSAGE_LONG_PRESS_MS = 850;
 const MESSAGE_LONG_PRESS_MOVE_CANCEL_PX = 12;
 let initialized = false;
 let resizeObserver = null;
+let resizeObservationTarget = null;
 let panelInteractionController = null;
 let collapsedSuppressTimer = null;
 let voiceNoteSaveTimer = null;
@@ -748,6 +762,8 @@ function getGroupReferenceOptions(room) {
 
 function normalizeSettingsInPlace(s) {
   if (!s || typeof s !== 'object') return s;
+  s.displayPosition = normalizeDisplayPosition(s.displayPosition);
+  if (!s.dockHeights || typeof s.dockHeights !== 'object' || Array.isArray(s.dockHeights)) s.dockHeights = {};
   if (!Array.isArray(s.guestRecentCharacters)) s.guestRecentCharacters = [];
   if (!s.guestVoiceNotes || typeof s.guestVoiceNotes !== 'object' || Array.isArray(s.guestVoiceNotes)) s.guestVoiceNotes = {};
   s.maxTokens = clampInt(s.maxTokens, 100, 8000, DEFAULT_SETTINGS.maxTokens);
@@ -871,8 +887,7 @@ async function checkGuestPersonaBeforeGeneration() {
         if (getActiveRoom()?.id !== oldId || roomStateCharKey !== GUEST_ROOM_STORE_KEY ||
             current.key !== getCurrentGuestPersonaBinding().key) return false;
         if (choice === POPUP_RESULT.AFFIRMATIVE) {
-          await createGuestOocRoom(room.guestCharacterKey);
-          return true;
+          return await createGuestOocRoom(room.guestCharacterKey);
         }
         if (choice !== POPUP_RESULT.NEGATIVE) return false;
         room.personaTransitions = [{ fromName: 'Unknown previous persona', toName: current.name, at: Date.now() }];
@@ -910,8 +925,7 @@ async function checkGuestPersonaBeforeGeneration() {
     if (previousId !== getActiveRoom()?.id || previousStoreKey !== roomStateCharKey ||
         current.key !== getCurrentGuestPersonaBinding().key) return false;
     if (action === POPUP_RESULT.AFFIRMATIVE) {
-      await createGuestOocRoom(room.guestCharacterKey);
-      return true;
+      return await createGuestOocRoom(room.guestCharacterKey);
     }
     if (action === POPUP_RESULT.NEGATIVE) {
       if (!Array.isArray(room.personaTransitions)) room.personaTransitions = [];
@@ -1701,7 +1715,6 @@ async function loadRooms({ expectedLifecycleEpoch = lifecycleEpoch, storageKey =
   if (!contextValid() || roomStateCharKey !== charKey) return false;
   if (!skipRender && roomState.rooms.length) {
     renderAll();
-    scrollMessagesToBottom();
   }
   return true;
 }
@@ -2038,7 +2051,6 @@ function appendMessage(role, content, quote = null) {
   room.updatedAt = now;
   const savePromise = saveRooms();
   renderMessages();
-  scrollMessagesToBottom();
   return savePromise;
 }
 
@@ -2096,7 +2108,7 @@ function appendSceneBoardToLastMessageText(text, message) {
   return base + (base ? '\n\n' : '') + '[Scene Board]\n' + sceneBoard;
 }
 
-function getRecentChatBlock({ includeSceneBoard = true } = {}) {
+function getRecentChatBlock({ includeSceneBoard = true, asShow = false } = {}) {
   const settings = getSettings();
   const context = ctx();
   const raw = Number(settings.recentMessages);
@@ -2104,8 +2116,11 @@ function getRecentChatBlock({ includeSceneBoard = true } = {}) {
   if (n === 0) return 'No recent main chat messages included.';
   const chat = Array.isArray(context.chat) ? context.chat.filter(m => m && !m.is_system).slice(-n) : [];
   if (!chat.length) return 'No recent main chat messages included.';
+  const userRole = asShow ? `[On screen ${getUserName()}]` : '{{user}}';
+  const characterName = getCharName();
+  const characterRole = asShow ? `[On screen ${characterName}]` : characterName;
   return chat.map((m, i) => {
-    const role = m.is_user ? '{{user}}' : getCharName();
+    const role = m.is_user ? userRole : characterRole;
     const rawText = m.mes || m.message || '';
     const text = includeSceneBoard && i === chat.length - 1 ? appendSceneBoardToLastMessageText(rawText, m) : rawText;
     return `${i + 1}. ${role}: ${text}`;
@@ -2397,7 +2412,7 @@ function buildCommonKongtalkRules(charLabel = '{char}', userLabel = '{user}') {
 - Do not promise, arrange, or initiate any future physical meeting, visit, errand, call, delivery, date, or off-screen action, even if ${userLabel} asks for it. Respond to the idea conversationally without making it happen.
 - Never tell ${userLabel} to wait, hurry, come over, leave, go somewhere, move elsewhere, answer a call, or continue outside this chat.
 - Do not end, pause, or escape the conversation. Do not close with goodbye, good night, see you later, talk to me later, have a good day, get home safe, or similar farewell/ending phrases unless ${userLabel} explicitly ends the conversation.
-- End with something ${userLabel} can answer right now: a reaction, tease, question, emotional hook, useful next line, or conversational continuation.
+- Leave room for ${userLabel} to respond. A reaction, callback, tease, or moment of warmth can carry the exchange; ask a question only when you want to know the answer.
 - Do not output system notes, labels, speaker prefixes, XML/HTML tags, trigger tags, or think tags.
 - Do not spontaneously output OOC, prompt text, instruction blocks, or parenthesized OOC. Unless ${userLabel} explicitly asks for OOC, explain, react, advise, and discuss everything as direct conversation.`;
 }
@@ -2405,7 +2420,7 @@ function buildCommonKongtalkRules(charLabel = '{char}', userLabel = '{user}') {
 function buildParallelWatchingRules(charLabel = '{char}', userLabel = '{user}') {
   return `Parallel AU shared-viewing boundary rules:
 - ${charLabel} and ${userLabel} are together in the same shared present, watching the TV-show version of the RP together. This is not a remote text or phone exchange by default.
-- Keep the reply as direct conversation about the show. Do not narrate a scene, stage directions, or either person's off-screen actions.
+- Keep the reply in direct conversation while you watch. Do not narrate a scene, stage directions, or either person's off-screen actions.
 - Stable AU facts and past details are allowed when natural, but do not use them to launch a new off-screen action or plan.
 - Never tell ${userLabel} to come, return, hurry, wait, leave, go somewhere, or answer a call. Do not frame ${charLabel} as waiting for ${userLabel} elsewhere.
 - Do not arrange what to order, prepare, buy, eat, drink, or do later. Keep the conversational hook on the episode, a character reaction, or something ${userLabel} can answer here and now.
@@ -2422,6 +2437,35 @@ function buildPromptMessages(userText, sourceMessages = null) {
   return history;
 }
 
+function buildParallelRoomPrompt(userText, sourceMessages = null) {
+  const source = Array.isArray(sourceMessages) ? sourceMessages : (getActiveRoom()?.messages || []);
+  const history = getPromptRoomMessages(userText, getChatMemoryLimit(), source);
+  const opening = source[0];
+  let earlierProfile = '';
+  if (opening?.role === 'assistant' && String(opening.id || '').startsWith('msg_intro_loading_')
+    && !opening.loading && !opening.error && !history.includes(opening)) {
+    const openingText = String(opening.content || '').slice(0, 1200);
+    const profileEnd = openingText.search(/\r?\n[ \t]*---+[ \t]*(?:\r?\n|$)/u);
+    if (profileEnd > 0) earlierProfile = openingText.slice(0, profileEnd).trim();
+  }
+  const assistantLabel = `Viewer ${getCharName()} (you)`;
+  const userLabel = `Viewer ${getUserName()} (the person with you)`;
+  const messages = history.map(message => {
+    const speaker = message.role === 'assistant' ? assistantLabel
+      : message.role === 'declaration' ? 'Earlier declaration in this room' : userLabel;
+    return `${speaker}: ${formatRoomMessageForPrompt(message)}`;
+  });
+  const latest = userText
+    ? `[New message from the person with you]\n${formatQuotedMessageContent(userText, getCurrentUserQuote(userText, source))}\n[End of new message]`
+    : '[Continue this room conversation from its latest turn in your own voice.]';
+  return [{ role: 'user', content: [
+    earlierProfile ? `[Opening profile in this room. More recent developments take precedence.]\n${earlierProfile}` : '',
+    messages.length ? `[Earlier conversation in this room]\n${messages.join('\n\n')}\n[End of earlier conversation]` : '',
+    latest,
+    'Answer as the modern viewer. A question that calls an on-screen event "ours" is not confirmation you did it. If it only happened on the show, say what you remember seeing.',
+  ].filter(Boolean).join('\n\n') }];
+}
+
 async function buildParallelSystemPrompt(currentUserText = '', finalInstruction = '', reverseMode = true, includeSentenceCount = true) {
   const settings = getSettings();
   const characterName = getCharName();
@@ -2429,83 +2473,43 @@ async function buildParallelSystemPrompt(currentUserText = '', finalInstruction 
   const lorebookText = settings.includeLorebook === false
     ? 'Lorebook inclusion is disabled in the current settings. Continue without active lorebook content.'
     : await getLorebookBlock(currentUserText);
-  const setupTitle = reverseMode ? 'Parallel Universe AU Reverse setup' : 'Parallel Universe AU setup';
   const speakerIdentityRule = reverseMode
-    ? `You are a separate modern person outside the show. You share only ${characterName}'s name, face, and age.
-Create a new modern identity: different job, different life, different background, and a new AU relationship with the current user.
-Your personality, way of speaking, emotional rhythm, and social attitude are the clear opposites of the show character's. Do not merely modernize the show character.
-Do not explain or prove this contrast in the reply; simply speak naturally as this alternate person.`
-    : `You are a separate modern person outside the show. You share ${characterName}'s name, face, age, core personality, way of speaking, emotional rhythm, and social attitude.
-Create a new modern identity by changing only the AU setting: a different modern job, different daily context when needed, and a new AU relationship with the current user.
-Do not invert or rewrite the show character's core personality or speech style. Keep the same basic person, just living a different modern AU life.
-Do not explain this premise in the reply; simply speak naturally as this AU person.`;
-  const consistencyRule = reverseMode
-    ? 'If prior Parallel Universe AU Reverse messages in this room already established your identity or relationship with the current user, keep that AU identity and relationship consistent.'
-    : 'If prior Parallel Universe AU messages in this room already established your identity or relationship with the current user, keep that AU identity and relationship consistent.';
-  return `You are writing a separate conversation reply using the ${setupTitle}.
-
-Definitions:
-- Show character name / alternate speaker name: ${characterName}
-- Current user: ${userName}
-
-Core premise:
-Stop the active roleplay completely. Do not continue the current RP scene.
-The current RP, character card, lorebook, persona material, manual notes, memories, and recent RP chat are all material from a TV show, drama, or fictional series. You and the current user are together in the same shared present, watching that show together; the recent RP material is the episode currently on screen or paused in front of you. Treat it as a show, not lived reality.
-
-Speaker identity:
-You are not the character from that show.
+    ? 'Keep your established modern voice. In a new room, reverse the show character’s defining way of handling pressure or relating to people. Make that change audible in your speech. Traits that fit this identity may remain.'
+    : 'Keep the show character’s core personality, cadence, and sense of humor. Use those traits in the modern life established in this room.';
+  return `You are the modern ${characterName} sitting with ${userName}, watching a fictional show together. The two viewers and the show characters are separate people, even when their names match.
 ${speakerIdentityRule}
-${consistencyRule}
 
-Current user identity:
-The {user} persona in the injected RP material is also a TV-show character, not the current user.
-Treat the current user as a separate person outside the show who shares only the show persona's name and appearance.
-Do not copy the show persona's personality, role, backstory, or RP relationship onto the current user.
-Do not explain this separation in the reply; it is only an internal premise.
-
-How to use the injected material:
-- Character card = information about the show character, not your real self.
-- Persona material = information about the show persona who shares the current user's name/appearance, not the current user.
-- Lorebook/memory/recent RP = the TV show's setting, plot, and scenes.
-- Manual voice note = note about the show character's voice or the desired conversation flavor; use it only if it does not erase your AU identity.
-- Prior messages in this private conversation = your actual conversation history with the current user. Keep your AU identity and relationship consistent with it.
-- When discussing the show, keep show characters in third person by using their names or natural references like "쟤네", "둘", or "그 장면". Do not call the show persona "you" or the show character "me".
-
-Tone and output:
-Write like a natural modern conversation.
-Do not write an analysis report. Do not continue the RP. Do not write stage directions, narration, or the user's actions.
-Do not explain the setup. Do not use software-setting or internal category words in-character. Do not say "Parallel Universe AU", "Reverse", "original character", "prompt", "persona", "AI", or "system" unless the user directly asks about extension settings.
-You may casually talk about the show characters, the episode, specific scenes, choices, chemistry, jokes, tension, mood, what landed, what felt funny/frustrating/romantic/impressive/annoying, or anything else a real viewer would mention. Do not default to negative criticism; let the reaction be positive, negative, affectionate, teasing, impressed, amused, annoyed, romantic, or mixed according to your AU personality and the current user's tone.
-Do not over-explain the AU premise or repeatedly mention the same-name/same-face setup.
-Never write as if the show persona is the current user. Avoid awkward premise phrases like "드라마 속 너", "현실의 네가", "나랑 이름/얼굴만 똑같지", "내 얼굴", "내 이름 쓰는 놈", "나랑 똑같이 생긴 놈", or "그쪽 ___". Treat show characters as ordinary TV characters and use natural third-person wording for them.
-Do not default to phrases like "방금 봤냐" or "방금 다 봤다". The shared viewing setup is already established; speak naturally from that shared present without laboring the point.
-Keep the reply conversational, vivid, and characterful.
-${buildParallelWatchingRules(characterName, userName)}
-
-Max response tokens: ${settings.maxTokens}
-
-[TV show character source material]
+<fictional_show_reference>
+[Show character card]
 ${getCharacterBlock()}
 
-[TV show lorebook / setting material]
+[Show lore and setting]
 ${lorebookText}
 
-[TV show extension memory / summary]
+[Show memory and summary]
 ${getExtensionMemoryBlock()}
 
-[TV show user-persona material]
+[On-screen character with the user's name]
 ${getPersonaBlock()}
 
-[Manual note]
-${getVoiceNoteBlock()}
+[Episode dialogue and scenes]
+${getRecentChatBlock({ asShow: true })}
+</fictional_show_reference>
 
-[Recent TV show / RP context]
-${getRecentChatBlock()}
+[Conversation and memory rules]
+- The profile and earlier conversation in this room establish your shared memories. Keep the room's job, relationship, personal details and newer developments. Accept new facts explicitly about the viewers' modern lives without adopting assumptions in leading questions as new memories.
+- In a line of earlier dialogue, "I" refers to that line's labeled speaker. Keep the actors of established events unchanged when recalling them.
+- Every event inside the show reference belongs to the on-screen characters. Use "I" and "you" for the two viewers, and refer to the people and incidents on screen in the third person. The person next to you does not have their on-screen namesake's job or part in the episode. You can compare the two settings while keeping their events separate.
+- Respond first to the latest message. When it concerns the other person's feeling or a moment in your modern life, stay with that topic. Mention the show if it helps, without inventing a personal parallel or recapping the plot.
+- Speak naturally, without discussing how this conversation is set up. Let the reaction fit the scene and the other person's tone.
+${buildParallelWatchingRules(characterName, userName)}
+
+[Manual voice guidance]
+${getVoiceNoteBlock()}
 
 ${finalInstruction ? `\n[Special instruction for this reply]\n${finalInstruction}\n` : ''}
 ${buildSelectedResponseInstructions(includeSentenceCount)}
-
-Now stop the active RP and answer as the alternate modern ${characterName}. Keep the AU premise internal and natural.`;
+Max response tokens: ${settings.maxTokens}`;
 }
 
 async function buildGuestOocSystemPrompt(currentUserText = '', finalInstruction = '', includeSentenceCount = true) {
@@ -2530,14 +2534,17 @@ async function buildGuestOocSystemPrompt(currentUserText = '', finalInstruction 
 
 Who is here and what each person knows:
 - The guest card, dialogue examples and voice note are the sources for ${guestName}'s identity, humor, personal history and speech. Keep ${guestName} across any RP change. Speak to the current persona as {user}, with that persona's name and established relationships.
-- The RP character card, RP excerpt, lore and memory give you a record of the current story. Reading another participant's record is like hearing their account. It does not put you in their place. Say you saw or heard an event only when the supplied history explicitly describes ${guestName} there. Otherwise share an inference or say what you don't know, in your own voice.
+- The RP character card, RP excerpt, lore and memory are background from other people's accounts. Claim firsthand knowledge only when the history places ${guestName} there. Mark uncertainty when it affects the reply, then react in your own voice.
 - Keep your own world and relationships. Use earlier conversations only for the people and events they actually describe. React, disagree, joke or give advice as yourself, without adding scenes or actions to the RP or changing its canon.
 
 [Guest character card: determines WHO YOU ARE]
 ${resolveGuestName(getCharacterBlock(guest, { omitExamples: true }))}
 
+${guestExampleBlock ? `[Guest example dialogues]\n${guestExampleBlock}\n\n` : ''}[Guest character voice note]
+${getVoiceNoteBlock()}
+
 [Current RP character card: reference only]
-${getCharacterBlock(getCurrentCharacter())}
+${getCharacterBlock(getCurrentCharacter(), { omitOpening: true, omitExamples: true })}
 
 [Current RP persona: this is {user}, the person speaking to you]
 ${getPersonaBlock()}
@@ -2552,9 +2559,6 @@ ${getExtensionMemoryBlock()}
 
 [Current RP chat excerpt: other participants' account, except where ${guestName} is explicitly present]
 ${getRecentChatBlock()}
-
-${guestExampleBlock ? `[Guest example dialogues]\n${guestExampleBlock}\n\n` : ''}[Guest character voice note]
-${getVoiceNoteBlock()}
 
 Keep ${guestName}'s own form of address and speech level (including honorifics and sentence endings) from the guest card and examples. The user and ${rpName} may speak differently.
 ${buildCommonKongtalkRules(guestName, userName)}
@@ -2573,8 +2577,7 @@ async function buildSystemPrompt(currentUserText = '', modeOverride = null, fina
   const includeSentenceCount = options.includeSentenceCount !== false;
   const explicitOoc = activeModeKey === 'kongtalk' && options.explicitOoc === true;
   const protectDraft = activeModeKey === 'kongtalk' && !explicitOoc && options.protectDraft === true;
-  const declarationSpeechRule = activeModeKey === 'rpAssistant' ? `\nSpeech-level rule for declared roles:
-In RP Assistant rooms, the declaration is a one-time formal wording that {char} reads aloud. Its formality is not {char}'s everyday voice and must not change it. Once the declaration is finished—and in every later reply—use {char}'s established speech level, endings, and verbal habits from the character card and current relationship with {user}.\n` : '';
+  const declarationSpeechRule = activeModeKey === 'rpAssistant' ? `\nA one-time formal role declaration does not change {char}'s established speech. Ground any interpretation in a specific action, line, or tension from the RP. When asked for a direction, connect it to what that character could reasonably choose next.\n` : '';
   if (activeModeKey === 'parallel' || activeModeKey === 'parallelClassic') return await buildParallelSystemPrompt(currentUserText, finalInstruction, activeModeKey === 'parallel', includeSentenceCount);
   if (activeModeKey === 'guestOoc') return await buildGuestOocSystemPrompt(currentUserText, finalInstruction, includeSentenceCount);
   return `You are writing a separate conversation reply.
@@ -2601,21 +2604,11 @@ The current conversation role changes the purpose of the reply, not {char}'s per
 Use the character card, example dialogues, manual voice note, and recent RP context to keep {char}'s voice. Do not replace it with a generic assistant style.
 ${declarationSpeechRule}
 Knowledge rule:
-If the topic is outside what {char} would realistically know, {char} must visibly react to the unfamiliar words before giving the answer.
-Do not let {char} smoothly summarize an unfamiliar topic from the first sentence.
-Use this two-step rhythm when appropriate:
-1. {char} reacts in-character to the unfamiliar concept: confusion, hesitation, suspicion, embarrassment, joking, repeating the strange words, or comparing it to {char}'s own world.
-${protectDraft ? `2. {char} works with the details the user already shared, using familiar comparisons and asking what is visible now.` : `2. {char} says or implies they checked, searched, asked around, or figured it out from {user}'s explanation, then gives the practical answer.
-The useful answer should feel like {char} just learned enough to help, not like {char} was already an expert.
-
-Examples are examples, not fixed settings. Apply the same logic to whatever {char} actually is:
-- If {char} is an athlete and {user} asks about classroom newsletters, parent notice wording, attendance sheets, or file organization, {char} may first react with visible confusion before helping. Then {char} can say they checked a guide, blog, example document, or what {user} explained, and give a practical answer.
-- If {char} is a wizard and {user} asks about modern work systems such as shared folders, attendance apps, printer settings, spreadsheets, parent notices, or online forms, {char} should not instantly sound like a modern office worker. {char} may be confused by the terms, compare them to ledgers/owl-post/classroom notes, or quickly search because {char} still wants to be useful to {user}. Then {char} gives a concrete answer.
-- If {char} is a student, fighter, noble, detective, musician, soldier, superhero, ancient person, fantasy character, or any non-office {char}, keep that background visible. {char} can still help, but the process of understanding should show {char}'s original personality and knowledge level.`}
+On unfamiliar topics, let {char}'s reaction and comparisons reflect what they would realistically know. Use facts {user} has shared and make grounded inferences in the conversation.
+${protectDraft ? 'For unsaved work, use the details already shared and ask what is visible now.' : ''}
 
 Conversation format:
 ${explicitOoc ? 'Write only the requested out-of-character explanation in third person. Do not speak as a character or continue the RP.' : "Write only {char}'s reply to {user}."}
-Do not output XML/HTML tags, trigger tags, think tags, system notes, labels, or speaker prefixes.
 Do not write {user}'s actions, thoughts, or dialogue.
 Reply length:
 - Match the amount of content to {user}'s current message, the current conversation role, and any selected sentence-count range.
@@ -3154,7 +3147,8 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
   const s = getSettings();
   const selectedBefore = String(s.selectedProfile || '').trim();
   const assertRequestCurrent = () => {
-    if (generationTask && (generationTask.cancelled || generationTask.controller?.signal?.aborted || !isGenerationStorageContextCurrent(generationTask))) {
+    if (generationTask && (generationTask.cancelled || generationTask.controller?.signal?.aborted
+      || (generationTask.allowRpProgress && !selectedBefore) || !isGenerationStorageContextCurrent(generationTask))) {
       const error = new Error('Konggomul Talk generation was cancelled or its context changed.');
       error.name = 'AbortError';
       throw error;
@@ -3362,11 +3356,16 @@ async function generateAssistantReply(userText, generationTask = null, sourceMes
     error.name = 'AbortError';
     throw error;
   }
-  const prompt = buildPromptMessages(userText, sourceMessages);
+  const prompt = roomMode === 'parallel' || roomMode === 'parallelClassic'
+    ? buildParallelRoomPrompt(userText, sourceMessages)
+    : buildPromptMessages(userText, sourceMessages);
   const settings = getSettings();
   let tail = explicitOoc
     ? 'Answer the explicit OOC request in the selected output language, using third person and no character lines. Do not continue the scene.'
     : 'Answer now. Reply as direct chat only. Do not turn the reply into a scene or RP continuation.';
+  if (roomMode === 'rpAssistant' && /\bOOC\b|\bout[- ]of[- ]character\b/i.test(userText)) {
+    tail = 'Follow the latest user message. If they ask you to write OOC, give the entire reply as (OOC: ...) in the selected language. A mention or quotation of OOC is ordinary conversation.';
+  }
   if (roomMode === 'guestOoc') {
     tail += ' For a question about what the guest saw or heard, begin by answering that question in their own voice. Say you cannot confirm it firsthand if the record does not place you there. Then share your impression, making clear it is an impression.';
   }
@@ -3387,13 +3386,17 @@ function buildContinuationPromptMessages() {
 
 async function generateAssistantContinuation(generationTask = null) {
   const settings = getSettings();
+  const roomMode = getRoomMode();
   const systemPrompt = await buildSystemPrompt('', null, 'The user pressed the send button with no new message. Continue naturally from the latest message in the current conversation. Do not mention the button, an empty input, or this instruction.');
   if (generationTask && (generationTask.cancelled || !isGenerationStorageContextCurrent(generationTask))) {
     const error = new Error('RP context changed before generation.');
     error.name = 'AbortError';
     throw error;
   }
-  return await generateWithSelectedProfile(systemPrompt, buildContinuationPromptMessages(), settings.maxTokens, 'Answer now. Continue naturally from the latest message as {char}. Reply as direct chat only. Do not turn the reply into a scene or RP continuation.', generationTask, { generationType: 'continue' });
+  const prompt = roomMode === 'parallel' || roomMode === 'parallelClassic'
+    ? buildParallelRoomPrompt('')
+    : buildContinuationPromptMessages();
+  return await generateWithSelectedProfile(systemPrompt, prompt, settings.maxTokens, 'Answer now. Continue naturally from the latest message as {char}. Reply as direct chat only. Do not turn the reply into a scene or RP continuation.', generationTask, { generationType: 'continue' });
 }
 
 
@@ -3513,7 +3516,7 @@ async function buildGroupTalkSystemPrompt(userText, participants, room = getActi
     'When no credible connection exists, let each character respond to unfamiliar people according to their own personality. Curiosity, awkwardness, confusion, caution, hostility, amusement, or indifference may arise naturally.',
     'Prioritize character-specific AU settings and chronology over general canon. Keep inferences plausible without inventing detailed shared memories or knowledge the character could not possess.',
     'Let relationships evolve through the group\'s actual conversations, preserving what the participants have learned about one another.',
-    'The latest human message is the live topic. Respond to it in character; let other characters react to what was actually said. On a continuation, continue from the real room history without inventing a human reply.',
+    'Start from the latest human message or the real room history on a continuation. Where another participant speaks, give them something specific to pick up, question, contradict, or joke about in the preceding turn. Do not invent a human reply.',
     'Keep established events, topic and relationship development continuous. Card example dialogues are voice samples, not messages to replay; room history is the actual conversation.',
     'One output item is ONE COMPLETE SPEAKING TURN, no matter how many sentences or paragraphs it contains. Keep each turn together rather than dividing speech at punctuation or line breaks. Short, natural reactions are welcome.',
     'The entire batch shares approximately ' + getGlobalGroupSettings().maxTokens + ' tokens in TOTAL, comparable to ONE Kongtalk answer. Do not give each participant a full-length response or a multi-paragraph essay.',
@@ -3547,12 +3550,13 @@ async function generateGroupCompletion(userText, task) {
   assertGroupTaskCurrent(task);
   const latest = userText ? '[NEW HUMAN MESSAGE]\nUSER (' + userName + '): ' + formatQuotedMessageContent(userText, getCurrentUserQuote(userText))
     : '[CONTINUE]\nThere is no new human message. ' + (history.length ? 'Continue the latest actual exchange.' : 'Start a natural exchange consistent with the established character relationships.');
-  const prompt = '[PREVIOUS GROUP CONVERSATION]\n' + (history.length ? history.map(format).join('\n\n') : '(This room has no earlier conversation.)') + '\n\n' + latest;
+  const historyText = history.map(format).join('\n\n');
+  const prompt = '[PREVIOUS GROUP CONVERSATION]\n' + (historyText || '(This room has no earlier conversation.)') + '\n\n' + latest;
   addDebugLog('group.request', 'Group Talk: one request with complete speaking turns.', {
     participantCount: participants.length, historyMessages: history.length,
     historyLimit: globalGroup.memoryMessages, outputTarget: globalGroup.maxTokens,
     characterLengths: participants.map(person => getGroupCharacterBlock(person, userName).length),
-    historyCharacters: history.map(format).join('\n\n').length,
+    historyCharacters: historyText.length,
   });
   const raw = await generateWithSelectedProfile(system, [{ role: 'user', content: prompt }], globalGroup.maxTokens,
     'Return only the numbered group messages JSON. Keep every complete speaking turn together.', task, { outputFormat: 'group', generationType: userText ? 'normal' : 'continue' });
@@ -3572,7 +3576,7 @@ function ensurePanel() {
     <div class="tua-window">
       <div class="tua-header">
         <div class="tua-titlebox">
-          <div class="tua-title"><span id="tua-title-icon">🐕</span><span id="tua-title-text">${uiHtml('app.short')}</span></div>
+          <div class="tua-title"><span id="tua-title-icon">🐕</span><span id="tua-title-text">${uiHtml('app.short')}</span><span class="tua-dock-room-title" hidden></span></div>
           <div class="tua-subtitle"><span id="tua-char-name">Character</span> · <span id="tua-mode-badge">Mode</span></div>
         </div>
         <div class="tua-header-actions">
@@ -3581,11 +3585,12 @@ function ensurePanel() {
           <button type="button" id="tua-settings-open" title="${uiHtml('panel.settings')}" aria-label="${uiHtml('panel.settings')}"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
           <button type="button" id="tua-close" title="${uiHtml('panel.close')}" aria-label="${uiHtml('panel.close')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
+        <div id="tua-dock-resize" role="separator" aria-orientation="horizontal" aria-label="${uiHtml('dock.resize')}" tabindex="0" hidden></div>
       </div>
       <div class="tua-roombar-wrap">
         <div class="tua-roombar">
-          <button type="button" id="tua-active-room-title" class="tua-active-room-title" title="${uiHtml('panel.openRooms')}"></button>
-          <div class="tua-room-actions" id="tua-room-actions">
+          <button type="button" id="tua-active-room-title" class="tua-active-room-title" title="${uiHtml('panel.openRooms')}" aria-controls="tua-room-list" aria-expanded="false"></button>
+          <div class="tua-room-actions" id="tua-room-actions" role="group" aria-labelledby="tua-active-room-title">
             <button type="button" id="tua-new-room" title="${uiHtml('panel.newRoom')}" aria-label="${uiHtml('panel.newRoom')}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <button type="button" id="tua-pin-room" title="${uiHtml('panel.pinRoom')}" aria-label="${uiHtml('panel.pinRoom')}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
             <button type="button" id="tua-delete-room" title="${uiHtml('panel.deleteRoom')}" aria-label="${uiHtml('panel.deleteRoom')}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
@@ -3602,7 +3607,7 @@ function ensurePanel() {
           <input type="search" id="tua-home-search" placeholder="${uiHtml('home.search')}" aria-label="${uiHtml('home.search')}">
           <button type="button" id="tua-home-search-clear" aria-label="${uiHtml('home.clearSearch')}" title="${uiHtml('home.clearSearch')}">×</button>
         </div>
-        <div id="tua-home-list" class="tua-home-list" role="list"></div>
+        <div id="tua-home-list" class="tua-home-list" role="list" aria-label="${uiHtml('home.list')}"></div>
       </section>
       <div id="tua-in-panel-settings" class="tua-in-panel-settings">
         <div class="tua-settings-title"><span id="tua-settings-icon">🐕</span><span id="tua-settings-title-text">${uiHtml('app.settings')}</span></div>
@@ -3789,6 +3794,9 @@ function ensurePanel() {
       closeSettingsPanel();
       closeModePicker();
       toggleRoomList();
+      if (e.detail === 0 && panelEl.classList.contains('tua-docked')) {
+        panelEl.querySelector('#tua-room-list.open #tua-new-room')?.focus();
+      }
     })
     .on('contextmenu', (e) => {
       e.preventDefault();
@@ -3803,13 +3811,26 @@ function ensurePanel() {
     .on('pointermove', e => moveRoomLongPress(e.clientX, e.clientY))
     .on('pointerup pointercancel pointerleave', finishRoomLongPress);
   $('#tua-new-room').on('click', (e) => { e.preventDefault(); hideRoomContextMenu(); closeSettingsPanel(); closeRoomList(); toggleModePicker(); });
+  $('#tua-room-list').on('keydown', e => {
+    if (e.key !== 'Escape' || !panelEl.classList.contains('tua-docked')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeRoomList();
+    panelEl.querySelector('#tua-active-room-title').focus({ preventScroll: true });
+  });
   $('#tua-roombar-toggle').on('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleRoomActionsCollapsed(); });
   $('#tua-delete-room').on('click', () => { hideRoomContextMenu(); closeSettingsPanel(); closeRoomList(); closeModePicker(); if (confirm(uiText('dialog.deleteRoom'))) deleteRoom(activeRoomId); });
   $('#tua-pin-room').on('click', () => { closeSettingsPanel(); toggleActiveRoomPinned(); });
   $('#tua-send').on('click', (e) => { e.preventDefault(); e.stopPropagation(); closeSettingsPanel(); closeRoomList(); closeModePicker(); sendCurrentInput(); });
   $('#tua-input').on('focus click', () => { closeSettingsPanel(); closeRoomList(); closeModePicker(); });
   $('#tua-input').on('keydown', handleComposerKeydown);
-  $('#tua-input').on('input', autoGrowInput);
+  $('#tua-input').on('input', function () {
+    if (composerDraftKey) {
+      if (this.value) roomDrafts.set(composerDraftKey, this.value);
+      else roomDrafts.delete(composerDraftKey);
+    }
+    autoGrowInput();
+  });
   $('#tua-panel-tokens,#tua-panel-recent,#tua-panel-memory,#tua-panel-font,#tua-panel-user-nickname').on('change blur', readPanelSettingsUI);
   $('#tua-panel-avatar-size').on('input', function () {
     const size = clampInt(this.value, 18, 48, DEFAULT_SETTINGS.speakerAvatarSize);
@@ -3866,16 +3887,33 @@ function ensurePanel() {
     dataManageScope === 'guest' ? resetGuestRooms() : dataManageScope === 'group' ? resetGroupRooms() : resetAllRoomsForCurrentCharacter());
   $('#tua-messages').on('click', () => { closeSettingsPanel(); closeRoomList(); closeModePicker(); })
     .on('scroll.tuaPressCancel', cancelMessageLongPress);
+  const messages = document.getElementById('tua-messages');
+  bindMessagePressHandlers(messages);
+  bindVariantNavigationHandlers(messages);
 
   panelInteractionController = new AbortController();
   makePanelDraggable();
   makePanelResizable();
-  bindPanelViewportRepairEvents();
+  const grip = panelEl.querySelector('#tua-dock-resize');
+  grip.addEventListener('pointerdown', startDockResize, { signal: panelInteractionController.signal });
+  grip.addEventListener('keydown', resizeDockFromKeyboard, { signal: panelInteractionController.signal });
+}
 
-  if (window.ResizeObserver) {
+function updatePanelResizeObservation() {
+  const target = canRenderPanel() ? (dockHost ? document.getElementById('form_sheld') : panelEl) : null;
+  if (target === resizeObservationTarget) return;
+  resizeObserver?.disconnect();
+  resizeObservationTarget = target;
+  if (!target || !window.ResizeObserver) return;
+  if (!resizeObserver) {
     resizeObserver = new ResizeObserver(entries => {
       const entry = entries[0];
-      if (!entry || !panelEl?.classList.contains('tua-visible') || panelEl?.classList.contains('tua-collapsed')) return;
+      if (!entry || entry.target !== resizeObservationTarget || !canRenderPanel()) return;
+      if (dockHost) {
+        // Native auto-grow and Quick Reply can resize the RP composer without a viewport event.
+        schedulePanelViewportRepair();
+        return;
+      }
       if (resizingPanel || isPanelSizeInputFocused()) return;
       const s = getSettings();
       const rect = entry.contentRect;
@@ -3890,8 +3928,8 @@ function ensurePanel() {
         hydratePanelSettingsUI();
       }
     });
-    resizeObserver.observe(panelEl);
   }
+  resizeObserver.observe(target);
 }
 
 
@@ -3902,6 +3940,8 @@ function makePanelResizable() {
   const handle = panelEl.querySelector('#tua-resize-handle');
   const signal = panelInteractionController.signal;
   if (!handle) return;
+  let gesture = null;
+  signal.addEventListener('abort', () => gesture?.abort(), { once: true });
 
   const startResize = (e) => {
     if (panelEl.classList.contains('tua-collapsed') || resizingPanel || draggingPanel || (e.button !== undefined && e.button !== 0)) return;
@@ -3918,6 +3958,12 @@ function makePanelResizable() {
     panelEl.classList.add('tua-resizing');
     document.body.classList.add('tua-panel-resizing-body');
     try { handle.setPointerCapture?.(e.pointerId); } catch {}
+    gesture = new AbortController();
+    const options = { signal: gesture.signal };
+    window.addEventListener('pointermove', moveResize, options);
+    window.addEventListener('pointerup', endResize, options);
+    window.addEventListener('pointercancel', endResize, options);
+    window.addEventListener('blur', endResize, options);
   };
 
   const moveResize = (e) => {
@@ -3936,19 +3982,19 @@ function makePanelResizable() {
   };
 
   const endResize = (e) => {
-    if (!resizingPanel || resizingPanel.pointerId !== e.pointerId) return;
-    const width = resizingPanel.startWidth + (e.clientX - resizingPanel.startX);
-    const height = resizingPanel.startHeight + (e.clientY - resizingPanel.startY);
+    if (!resizingPanel || (e.type !== 'blur' && resizingPanel.pointerId !== e.pointerId)) return;
+    const rect = e.type === 'blur' ? panelEl.getBoundingClientRect() : null;
+    const width = rect?.width ?? resizingPanel.startWidth + (e.clientX - resizingPanel.startX);
+    const height = rect?.height ?? resizingPanel.startHeight + (e.clientY - resizingPanel.startY);
     resizingPanel = null;
+    gesture?.abort();
+    gesture = null;
     panelEl.classList.remove('tua-resizing');
     document.body.classList.remove('tua-panel-resizing-body');
     applyPanelSize(width, height, 'drag');
   };
 
   handle.addEventListener('pointerdown', startResize, { signal });
-  window.addEventListener('pointermove', moveResize, { signal });
-  window.addEventListener('pointerup', endResize, { signal });
-  window.addEventListener('pointercancel', endResize, { signal });
 }
 
 function getViewportBounds() {
@@ -4007,8 +4053,11 @@ function makePanelDraggable() {
   const header = panelEl.querySelector('.tua-header');
   const collapsedButton = panelEl.querySelector('#tua-collapsed-button');
   const signal = panelInteractionController.signal;
+  let gesture = null;
+  signal.addEventListener('abort', () => gesture?.abort(), { once: true });
 
   const startDrag = (clientX, clientY, pointerId, originalEvent, options = {}) => {
+    if (panelEl.classList.contains('tua-docked')) return;
     if (draggingPanel || resizingPanel || (originalEvent?.button !== undefined && originalEvent.button !== 0)) return;
     if (!options.allowButton && originalEvent?.target?.closest?.('button, select, input, textarea')) return;
     const rect = panelEl.getBoundingClientRect();
@@ -4023,6 +4072,17 @@ function makePanelDraggable() {
     };
     panelEl.classList.add('tua-dragging');
     document.body.classList.add('tua-panel-dragging-body');
+    gesture = new AbortController();
+    const listeners = { signal: gesture.signal };
+    if (pointerId.startsWith('touch')) {
+      document.addEventListener('touchmove', moveTouchDrag, { passive: false, ...listeners });
+      document.addEventListener('touchend', endDrag, listeners);
+      document.addEventListener('touchcancel', endDrag, listeners);
+    } else {
+      document.addEventListener('mousemove', moveMouseDrag, listeners);
+      document.addEventListener('mouseup', endDrag, listeners);
+    }
+    window.addEventListener('blur', endDrag, listeners);
     if (originalEvent?.preventDefault) originalEvent.preventDefault();
   };
 
@@ -4037,12 +4097,14 @@ function makePanelDraggable() {
     if (originalEvent?.preventDefault) originalEvent.preventDefault();
   };
 
-  const endDrag = () => {
+  const endDrag = e => {
     if (!draggingPanel) return;
+    gesture?.abort();
+    gesture = null;
     const wasCollapsedButton = draggingPanel.collapsedButton;
     const moved = draggingPanel.moved;
     const wasCollapsedButtonDrag = wasCollapsedButton && moved;
-    const shouldOpenCollapsedButton = wasCollapsedButton && !moved;
+    const shouldOpenCollapsedButton = wasCollapsedButton && !moved && !['blur', 'touchcancel'].includes(e.type);
     const rect = panelEl.getBoundingClientRect();
     const pos = clampPanelPosition(rect.left, rect.top);
     const s = getSettings();
@@ -4067,10 +4129,13 @@ function makePanelDraggable() {
     }
   };
 
+  const moveMouseDrag = e => moveDrag(e.clientX, e.clientY, e);
+  const moveTouchDrag = e => {
+    const t = e.touches?.[0];
+    if (t) moveDrag(t.clientX, t.clientY, e);
+  };
   if (header) header.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, 'mouse', e), { signal });
   if (collapsedButton) collapsedButton.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY, 'mouse-collapsed', e, { allowButton: true, collapsedButton: true }), { signal });
-  document.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY, e), { signal });
-  document.addEventListener('mouseup', endDrag, { signal });
 
   if (header) header.addEventListener('touchstart', (e) => {
     const t = e.touches?.[0];
@@ -4082,13 +4147,6 @@ function makePanelDraggable() {
     if (!t) return;
     startDrag(t.clientX, t.clientY, 'touch-collapsed', e, { allowButton: true, collapsedButton: true });
   }, { passive: false, signal });
-  document.addEventListener('touchmove', (e) => {
-    const t = e.touches?.[0];
-    if (!t) return;
-    moveDrag(t.clientX, t.clientY, e);
-  }, { passive: false, signal });
-  document.addEventListener('touchend', endDrag, { signal });
-  document.addEventListener('touchcancel', endDrag, { signal });
 }
 
 
@@ -4100,7 +4158,7 @@ function closeSettingsPanel() {
 }
 
 function closeRoomList() {
-  $('#tua-room-list').removeClass('open');
+  toggleRoomList(false);
 }
 
 function closeModePicker() {
@@ -4492,10 +4550,15 @@ function markCollapsedUnreadReply() {
 }
 
 function setPanelCollapsed(collapsed) {
+  if (collapsed && panelEl?.classList.contains('tua-docked')) rememberDockScroll();
   const s = getSettings();
   s.collapsed = !!collapsed;
   saveSettings();
   if (panelEl) panelEl.classList.toggle('tua-collapsed', !!collapsed);
+  refreshDockPlacement();
+  syncPanelViewportRepairEvents();
+  if (!collapsed) restoreDockScroll();
+  updatePanelResizeObservation();
   if (!collapsed) clearCollapsedUnreadReply();
   else {
     cancelMessageLongPress();
@@ -5270,24 +5333,161 @@ function canRenderMessages() {
   return canRenderPanel() && !homeVisible;
 }
 
-function setPanelVisible(show, { persistPreference = true } = {}) {
-  ensurePanel();
-  panelEl.classList.toggle('tua-visible', !!show);
-  if (show) {
-    panelEl.classList.toggle('tua-collapsed', !!getSettings().collapsed);
-    if (!getSettings().collapsed) clearCollapsedUnreadReply();
+function normalizeDisplayPosition(value) {
+  return value === 'above' || value === 'below' ? value : 'floating';
+}
+
+function rememberDockScroll() {
+  if (!canRenderMessages()) return;
+  const box = panelEl.querySelector('#tua-messages');
+  if (!box?.dataset.renderRoom) return;
+  const boundary = box.getBoundingClientRect().top;
+  // The two widths can wrap rows differently. Preserve the first visible row and its offset.
+  let first = 0;
+  let end = box.children.length;
+  while (first < end) {
+    const middle = (first + end) >>> 1;
+    if (box.children[middle].getBoundingClientRect().bottom <= boundary) first = middle + 1;
+    else end = middle;
+  }
+  const anchor = box.children[first];
+  dockScrollPosition = {
+    room: box.dataset.renderRoom, top: box.scrollTop, anchor,
+    offset: anchor ? anchor.getBoundingClientRect().top - boundary : 0,
+  };
+}
+
+function restoreDockScroll() {
+  if (!dockScrollPosition || !canRenderMessages()) return;
+  const box = panelEl.querySelector('#tua-messages');
+  if (box?.dataset.renderRoom === dockScrollPosition.room &&
+      dockScrollPosition.room === JSON.stringify([roomStateCharKey, getActiveRoom()?.id ?? null])) {
+    const { anchor, offset, top } = dockScrollPosition;
+    box.scrollTop = anchor?.parentElement === box
+      ? box.scrollTop + anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - offset
+      : top;
+  }
+  dockScrollPosition = null;
+}
+
+function clearDockHost() {
+  if (!dockHost) return;
+  dockHost.classList.remove('tua-dock-host', 'tua-dock-rp-tight', 'tua-dock-overflow');
+  dockHost.style.removeProperty('--tua-dock-viewport');
+  dockHost.style.removeProperty('--tua-dock-rp-min');
+  dockHost = null;
+}
+
+function removeDockRestoreButton() {
+  dockRestoreButton?.remove();
+  dockRestoreButton = null;
+}
+
+function ensureDockRestoreButton(iconArea) {
+  if (dockRestoreButton?.parentElement === iconArea) return;
+  removeDockRestoreButton();
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'tua-dock-restore';
+  button.title = uiText('panel.reopen');
+  button.setAttribute('aria-label', uiText('panel.reopen'));
+  button.textContent = getTheme().titleIcon || THEMES.konggomul.titleIcon;
+  button.addEventListener('click', event => {
+    event.stopPropagation();
+    setPanelCollapsed(false);
     if (panelRenderPending && canRenderPanel()) renderAll();
     else applyVisualSettings();
-    if (canRenderMessages() && getRoomMode() !== 'groupTalk') scrollMessagesToBottom();
+  });
+  button.addEventListener('keydown', event => {
+    if (event.key === 'Enter') event.stopPropagation();
+  });
+  const menu = iconArea.querySelector(':scope > #options_button');
+  if (menu) menu.after(button);
+  else iconArea.append(button);
+  dockRestoreButton = button;
+}
+
+function refreshDockPlacement() {
+  if (!panelEl) return;
+  const position = getSettings().displayPosition;
+  const visible = panelEl.classList.contains('tua-visible');
+  const collapsed = panelEl.classList.contains('tua-collapsed');
+  const wasDocked = panelEl.classList.contains('tua-docked');
+  if (!wasDocked && (!visible || position === 'floating')) return;
+
+  const host = document.getElementById('sheld');
+  const form = document.getElementById('form_sheld');
+  const chat = document.getElementById('chat');
+  const icons = document.getElementById('leftSendForm');
+  const docked = visible && position !== 'floating' && host && form?.parentElement === host
+    && chat?.parentElement === host && (!collapsed || (icons && form.contains(icons)));
+  stopDockResize();
+  if (!docked || collapsed || dockHost !== host) clearDockHost();
+  if (!docked || !collapsed) removeDockRestoreButton();
+
+  if (Boolean(docked) !== wasDocked) {
+    const header = panelEl.querySelector('.tua-header');
+    const roomBar = panelEl.querySelector('.tua-roombar-wrap');
+    const title = panelEl.querySelector('#tua-active-room-title');
+    const slot = panelEl.querySelector('.tua-dock-room-title');
+    const collapseButton = header.querySelector('#tua-collapse');
+    const settingsButton = header.querySelector('#tua-settings-open');
+    slot.hidden = !docked;
+    panelEl.querySelector('#tua-dock-resize').hidden = !docked;
+    if (docked) {
+      slot.append(title);
+      panelEl.querySelector('#tua-room-list').prepend(roomBar);
+      collapseButton.before(settingsButton);
+    } else {
+      roomBar.querySelector('.tua-roombar').prepend(title);
+      header.after(roomBar);
+      collapseButton.after(settingsButton);
+    }
+    panelEl.classList.toggle('tua-docked', Boolean(docked));
+  }
+  panelEl.classList.toggle('tua-dock-above', Boolean(docked && position === 'above'));
+  panelEl.classList.toggle('tua-dock-below', Boolean(docked && position === 'below'));
+
+  if (docked && !collapsed) {
+    if (position === 'above' && panelEl.nextElementSibling !== form) form.before(panelEl);
+    if (position === 'below' && panelEl.previousElementSibling !== form) form.after(panelEl);
+    dockHost = host;
+    host.classList.add('tua-dock-host');
+    applyDockGeometry();
+  } else {
+    if (panelEl.parentElement !== document.body) document.body.append(panelEl);
+    panelEl.style.removeProperty('--tua-dock-height');
+    if (docked) ensureDockRestoreButton(icons);
+  }
+}
+
+function setPanelVisible(show, { persistPreference = true } = {}) {
+  ensurePanel();
+  if (!show && panelEl.classList.contains('tua-docked')) rememberDockScroll();
+  panelEl.classList.toggle('tua-visible', !!show);
+  if (show) {
+    bindRuntimeEvents();
+    panelEl.classList.toggle('tua-collapsed', !!getSettings().collapsed);
+    if (!getSettings().collapsed) clearCollapsedUnreadReply();
+  }
+  refreshDockPlacement();
+  syncPanelViewportRepairEvents();
+  if (show) {
+    restoreDockScroll();
+    if (panelRenderPending && canRenderPanel()) renderAll();
+    else applyVisualSettings();
   } else {
     cancelMessageLongPress();
     hideContextMenu();
     hideRoomContextMenu();
   }
+  updatePanelResizeObservation();
   if (persistPreference) {
     const settings = getSettings();
-    settings.openOnStart = !!show;
-    saveSettings();
+    if (settings.openOnStart !== !!show) {
+      settings.openOnStart = !!show;
+      saveSettings();
+    }
   }
 }
 
@@ -5352,7 +5552,7 @@ ${userName}와의 관계: [new AU relationship with the current ${userName}; do 
     ? 'Replace every parenthesized placeholder in the profile block with generated content; do not print the placeholder text.'
     : outputLanguage === 'auto' ? `Translate the profile block labels and generated profile content into ${getAutoOutputLanguageName()}, then respond in that language. Preserve the four profile fields and separator.` : '';
   const identityRule = reverseMode
-    ? `This person has only the same name, face, and age as the show character; give them a different job, different life, clearly opposite personality and way of speaking, and a newly generated AU relationship with the current ${userName}.`
+    ? `Give them the show character's name, face, and age. Create a modern job, life and relationship with the current ${userName}. Reverse the show character's defining response to pressure or way of relating to people, and let the change be audible in their voice.`
     : `This person has the same name, face, age, core personality, and way of speaking as the show character; give them a different modern job, a different AU life context when needed, and a newly generated AU relationship with the current ${userName}. Do not invert their personality or speech style.`;
   const voiceRule = reverseMode
     ? `Keep the opposite personality and speech style natural in the actual message. Do not explain the contrast or copy a fixed example tone.`
@@ -5447,6 +5647,7 @@ async function createRoomWithModeIntro(modeKey) {
   const loadingAt = introAt;
   room.messages.push({ id: loadingId, role: 'assistant', content: '...', at: loadingAt, loading: true });
   room.updatedAt = loadingAt;
+  const allowRpProgress = Boolean(String(getSettings().selectedProfile || '').trim());
   const task = {
     id: ++generationTaskCounter,
     kind: 'room-intro',
@@ -5454,8 +5655,9 @@ async function createRoomWithModeIntro(modeKey) {
     loadingId,
     startedAt: introAt,
     requestCharKey: roomStateCharKey || getCharKey(),
-    rpSignature: getCurrentRpSignature(),
-    personaKey: getRoomMode() === 'guestOoc' ? getCurrentGuestPersonaBinding().key : '',
+    rpSignature: getCurrentRpSignature(allowRpProgress),
+    allowRpProgress,
+    personaKey: getCurrentGuestPersonaBinding().key,
     persistenceEpoch,
     lifecycleEpoch,
     cancelCleanupComplete: false,
@@ -5555,14 +5757,17 @@ function isGenerationStorageContextCurrent(task) {
     && (task.lifecycleEpoch === undefined || task.lifecycleEpoch === lifecycleEpoch)
     && task.persistenceEpoch === persistenceEpoch
     && roomStateCharKey === task.requestCharKey
+    && (!task.roomId || activeRoomId === task.roomId)
     && (isSharedRoomStore(task.requestCharKey) || getCharKey() === task.requestCharKey)
-    && (!task.rpSignature || task.rpSignature === getCurrentRpSignature())
+    && (!task.rpSignature || task.rpSignature === getCurrentRpSignature(task.allowRpProgress))
     && (!task.personaKey || task.personaKey === getCurrentGuestPersonaBinding().key);
 }
 
-function getCurrentRpSignature() {
+function getCurrentRpSignature(allowRpProgress = false) {
   const context = ctx();
-  return String(context.characterId ?? '') + '|' + String(context.chatId || context.chatMetadata?.chat_id || '') + '|' + String(context.chat?.length || 0);
+  const thread = JSON.stringify([context.characterId ?? '', context.chatId || context.chatMetadata?.chat_id || '']);
+  // A dedicated profile can finish while the same RP is receiving messages.
+  return allowRpProgress ? thread : thread + '|' + String(context.chat?.length || 0);
 }
 
 function isRoomIntroGenerationCurrent(task) {
@@ -5762,18 +5967,12 @@ function reconcileMessageNodes(box, room, updateNode) {
   for (const message of visible) {
     const id = String(message.id);
     let node = existing.get(id);
-    const fresh = !node;
-    if (fresh) {
+    if (!node) {
       node = document.createElement('div');
       node.dataset.id = id;
       node.tabIndex = 0;
     }
-    const wasLocked = node.classList.contains('tua-locked');
     changed = updateNode(node, message) || changed;
-    if (fresh || wasLocked !== node.classList.contains('tua-locked')) {
-      if (!fresh) $(node).off('.tuaPress');
-      bindMessagePressHandlers(node);
-    }
     if (node !== cursor) {
       box.insertBefore(node, cursor);
       changed = true;
@@ -5877,7 +6076,6 @@ function updateMessageNode(node, message, name, avatarUrl, showAvatar, labels, g
       const nextLabel = labels.next;
       if (!nav) {
         $(node).append('<div class="tua-variant-nav"><button type="button" data-variant-direction="-1">‹</button><span></span><button type="button" data-variant-direction="1">›</button></div>');
-        bindVariantNavigationHandlers(node);
         changed = true;
       }
       const currentNav = node.querySelector('.tua-variant-nav');
@@ -5940,10 +6138,12 @@ async function runGroupGeneration({ text = '', continuation = false }) {
   groupStartPending = true;
   const startEpoch = lifecycleEpoch;
   let task = null;
+  let retry = null;
   try {
     const initialId = getActiveRoom()?.id;
     if (!(await checkGroupReferenceBeforeGeneration()) || !lifecycleEnabled || cleanInProgress || startEpoch !== lifecycleEpoch || !getSettings().enabled || getActiveRoom()?.id !== initialId) return;
     const room = getActiveRoom();
+    retry = continuation ? getUnansweredMessage(room) : null;
     if (getGroupParticipants(room).length < 2 || getGroupParticipants(room).length !== room.groupCharacterKeys.length) {
       alert(uiText('group.missing')); return;
     }
@@ -5968,9 +6168,11 @@ async function runGroupGeneration({ text = '', continuation = false }) {
       const now = Date.now();
       room.messages.push({ id: 'msg_group_user_' + now + '_' + task.id, role: 'user', content: text, at: now, ...(quote ? { quote } : {}) });
       room.lastMessageAt = now;
-      $('#tua-input').val(''); autoGrowInput(); pendingQuote = null; renderPendingQuote();
+      clearRoomDraft();
+      pendingQuote = null; renderPendingQuote();
     }
-    if (!panelEl?.classList.contains('tua-visible')) setPanelVisible(true);
+    if (retry) text = retry.user.content;
+    if (!panelEl?.classList.contains('tua-visible') && getSettings().displayPosition === 'floating') setPanelVisible(true);
     removeStaleLoadingMessages(room);
     task.loadingId = 'msg_loading_group_' + task.id + '_' + Date.now();
     room.messages.push({ id: task.loadingId, role: 'assistant', content: '...', at: Date.now(), loading: true });
@@ -5995,6 +6197,7 @@ async function runGroupGeneration({ text = '', continuation = false }) {
       placeholder.loading = false; placeholder.at = now;
       current.updatedAt = now; current.lastMessageAt = now;
       task.loadingId = ''; markMessageDeleted(oldId, now);
+      if (index === 0 && retry) removeFailedReply(current, retry.errorId);
       if (index + 1 < turns.length) {
         task.loadingId = 'msg_loading_group_' + task.id + '_' + index + '_' + now;
         current.messages.push({ id: task.loadingId, role: 'assistant', content: '...', at: now, loading: true });
@@ -6007,7 +6210,7 @@ async function runGroupGeneration({ text = '', continuation = false }) {
       // Trigger for the first unread turn received while minimized. If an
       // earlier turn already triggered it, the class guard prevents a replay.
       markCollapsedUnreadReply();
-      if (index === 0 && reader && task.canRevealFirst && !task.readerMoved && Math.abs(topBefore - task.originalScrollTop) < 3) {
+      if (index === 0 && reader && task.canRevealFirst && !task.readerMoved && !hasMessageSelection(reader) && Math.abs(topBefore - task.originalScrollTop) < 3) {
         const first = Array.from(reader.children).find(node => node.dataset.id === placeholder.id);
         if (first) reader.scrollTop += first.getBoundingClientRect().top - reader.getBoundingClientRect().top;
       }
@@ -6024,6 +6227,7 @@ async function runGroupGeneration({ text = '', continuation = false }) {
         message.content = uiText('dialog.restoreError', uiErrorDetail(error));
         message.loading = false; message.error = true; task.loadingId = '';
         current.updatedAt = Date.now();
+        if (retry) removeFailedReply(current, retry.errorId);
       }
       addDebugLog('group.error', 'Group Talk request failed.', { error: String(error?.message || error) });
       await saveRooms(); renderMessages();
@@ -6070,15 +6274,19 @@ async function sendGroupInput() {
 
 async function runAssistantGeneration({ text = '', continuation = false }) {
   if (getRoomMode() === 'groupTalk') return runGroupGeneration({ text, continuation });
-  const input = $('#tua-input');
   const currentCharKey = isSharedRoomStore(roomStateCharKey) ? roomStateCharKey : getCharKey();
   if (roomStateCharKey !== currentCharKey) {
-    const loaded = await loadRooms({ expectedLifecycleEpoch: lifecycleEpoch, storageKey: currentCharKey });
-    if (!loaded || roomStateCharKey !== currentCharKey) return;
+    await loadRooms({ expectedLifecycleEpoch: lifecycleEpoch, storageKey: currentCharKey });
+    return;
   }
   if (!activeRoomId || !getActiveRoom()) createRoom(false, 'kongtalk', true);
-  const startEpoch = lifecycleEpoch, startOwner = roomStateCharKey, startRp = getCurrentRpSignature();
-  if (!(await checkGuestPersonaBeforeGeneration()) || !lifecycleEnabled || cleanInProgress || startEpoch !== lifecycleEpoch || startOwner !== roomStateCharKey || startRp !== getCurrentRpSignature() || generationInFlight) return;
+  const allowRpProgress = Boolean(String(getSettings().selectedProfile || '').trim());
+  const startEpoch = lifecycleEpoch, startOwner = roomStateCharKey, startRp = getCurrentRpSignature(allowRpProgress);
+  const startRoomId = activeRoomId, startPersona = getCurrentGuestPersonaBinding().key;
+  const destination = await checkGuestPersonaBeforeGeneration();
+  if (!destination || !lifecycleEnabled || cleanInProgress || startEpoch !== lifecycleEpoch
+    || startOwner !== roomStateCharKey || (destination.id || startRoomId) !== activeRoomId || startRp !== getCurrentRpSignature(allowRpProgress)
+    || startPersona !== getCurrentGuestPersonaBinding().key || generationInFlight) return;
   const initialRoom = getActiveRoom();
   if (getRoomMode(initialRoom) === 'guestOoc' && !getGuestCharacter(initialRoom)) {
     alert(uiText('dialog.noGuest'));
@@ -6088,6 +6296,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
     setStatus(uiText('dialog.noContinuation'));
     return;
   }
+  const retry = continuation ? getUnansweredMessage(initialRoom) : null;
 
   const task = {
     id: ++generationTaskCounter,
@@ -6095,8 +6304,9 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
     loadingId: '',
     startedAt: Date.now(),
     requestCharKey: roomStateCharKey || getCharKey(),
-    rpSignature: getCurrentRpSignature(),
-    personaKey: getRoomMode() === 'guestOoc' ? getCurrentGuestPersonaBinding().key : '',
+    rpSignature: startRp,
+    allowRpProgress,
+    personaKey: startPersona,
     persistenceEpoch,
     lifecycleEpoch,
     cancelCleanupComplete: false,
@@ -6110,8 +6320,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
 
   try {
     if (!continuation) {
-      input.val('');
-      autoGrowInput();
+      clearRoomDraft(startOwner, startRoomId);
       const quote = pendingQuote && pendingQuote.roomId === activeRoomId && pendingQuote.storeKey === roomStateCharKey
         ? normalizeQuotedReference(pendingQuote) : null;
       await appendMessage('user', text, quote);
@@ -6120,7 +6329,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
       renderPendingQuote();
     }
     if (task.cancelled || !isGenerationStorageContextCurrent(task) || activeGenerationTask?.id !== task.id) return;
-    setPanelVisible(true);
+    if (!panelEl?.classList.contains('tua-visible') && getSettings().displayPosition === 'floating') setPanelVisible(true);
 
     const room = (roomState.rooms || []).find(item => item.id === task.roomId);
     if (!room) return;
@@ -6132,10 +6341,10 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
     await saveRooms();
     if (task.cancelled || !isGenerationStorageContextCurrent(task) || activeGenerationTask?.id !== task.id) return;
     renderMessages();
-    scrollMessagesToBottom();
 
     try {
-      const reply = continuation
+      const reply = retry ? await generateAssistantReply(retry.user.content, task)
+        : continuation
         ? await generateAssistantContinuation(task)
         : await generateAssistantReply(text, task);
       if (task.cancelled || !isGenerationStorageContextCurrent(task)) return;
@@ -6152,6 +6361,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
         currentRoom.lastMessageAt = doneAt;
         currentRoom.updatedAt = doneAt;
         markMessageDeleted(oldLoadingId, doneAt);
+        if (retry) removeFailedReply(currentRoom, retry.errorId);
       }
       task.completed = true;
       task.loadingId = '';
@@ -6177,6 +6387,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
         msg.at = doneAt;
         currentRoom.updatedAt = doneAt;
         markMessageDeleted(oldLoadingId, doneAt);
+        if (retry) removeFailedReply(currentRoom, retry.errorId);
       }
       task.completed = true;
       task.loadingId = '';
@@ -6205,6 +6416,26 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
       }
     }
   }
+}
+
+function getUnansweredMessage(room) {
+  const history = room?.messages || [];
+  let index = history.length - 1;
+  while (history[index]?.loading) index--;
+  const last = history[index];
+  const user = last?.error ? history[index - 1] : last;
+  if (user?.role === 'user' && !user.error && String(user.content || '').trim()) {
+    return { user, errorId: last?.error ? last.id : null };
+  }
+  return null;
+}
+
+function removeFailedReply(room, id) {
+  if (!id) return;
+  const index = room.messages.findIndex(message => message.id === id && message.error);
+  if (index < 0) return;
+  room.messages.splice(index, 1);
+  markMessageDeleted(id);
 }
 
 function getLastRegenerableAssistantMessage(room = getActiveRoom()) {
@@ -6243,7 +6474,11 @@ async function runRegenerateAssistantMessage(messageId) {
   }
   if (generationInFlight) return;
   const priorRoomId = getActiveRoom()?.id, startEpoch = lifecycleEpoch, startOwner = roomStateCharKey;
-  if (!(await checkGuestPersonaBeforeGeneration()) || priorRoomId !== getActiveRoom()?.id || startEpoch !== lifecycleEpoch || startOwner !== roomStateCharKey || !lifecycleEnabled || cleanInProgress || generationInFlight) return;
+  const allowRpProgress = Boolean(String(getSettings().selectedProfile || '').trim());
+  const startRp = getCurrentRpSignature(allowRpProgress), startPersona = getCurrentGuestPersonaBinding().key;
+  if (!(await checkGuestPersonaBeforeGeneration()) || priorRoomId !== getActiveRoom()?.id || startEpoch !== lifecycleEpoch
+    || startOwner !== roomStateCharKey || startRp !== getCurrentRpSignature(allowRpProgress) || startPersona !== getCurrentGuestPersonaBinding().key
+    || !lifecycleEnabled || cleanInProgress || generationInFlight) return;
 
   const room = getActiveRoom();
   if (!canRegenerateAssistantMessage(messageId, room)) {
@@ -6265,8 +6500,9 @@ async function runRegenerateAssistantMessage(messageId) {
     loadingId: '',
     startedAt: Date.now(),
     requestCharKey: roomStateCharKey || currentCharKey,
-    rpSignature: getCurrentRpSignature(),
-    personaKey: getRoomMode() === 'guestOoc' ? getCurrentGuestPersonaBinding().key : '',
+    rpSignature: startRp,
+    allowRpProgress,
+    personaKey: startPersona,
     persistenceEpoch,
     lifecycleEpoch,
     cancelCleanupComplete: false,
@@ -6351,7 +6587,10 @@ async function runRegenerateAssistantMessage(messageId) {
 }
 
 function handleComposerKeydown(e) {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.originalEvent?.isComposing
+  if (e.key !== 'Enter') return;
+  // The host also handles Ctrl/Alt+Enter at document level.
+  e.stopPropagation();
+  if (e.shiftKey || e.isComposing || e.originalEvent?.isComposing
     || e.which === 229 || e.keyCode === 229 || e.originalEvent?.keyCode === 229
     || getSettings().sendOnEnter === false) return;
   e.preventDefault();
@@ -6391,9 +6630,19 @@ function renderSettings() {
     <div class="inline-drawer-content" style="display:none;">
       <div class="tua-settings-inner">
       <div class="tua-global-profile-box">
-        <div class="tua-global-profile-title">${uiHtml('settings.profile')}</div>
+        <div class="tua-global-profile-title" id="tua-display-position-label">${uiHtml('dock.position')}</div>
         <div class="tua-profile-row">
-          <select id="tua-setting-profile" class="text_pole"></select>
+          <select id="tua-display-position" class="text_pole" aria-labelledby="tua-display-position-label">
+            <option value="floating">${uiHtml('dock.floating')}</option>
+            <option value="above">${uiHtml('dock.above')}</option>
+            <option value="below">${uiHtml('dock.below')}</option>
+          </select>
+        </div>
+      </div>
+      <div class="tua-global-profile-box">
+        <div class="tua-global-profile-title" id="tua-setting-profile-label">${uiHtml('settings.profile')}</div>
+        <div class="tua-profile-row">
+          <select id="tua-setting-profile" class="text_pole" aria-labelledby="tua-setting-profile-label"></select>
         </div>
       </div>
       <div class="tua-global-debug-box">
@@ -6417,6 +6666,7 @@ function renderSettings() {
   $('#tua-settings > .inline-drawer-header').on('click', refreshProfileOptionsOnAccess);
   $('#tua-setting-profile').on('pointerdown focus', refreshProfileOptionsOnAccess);
   $('#tua-setting-profile').on('change input', readGlobalSettingsUI);
+  $('#tua-display-position').on('change', readDisplayPositionUI);
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
   $('#tua-show-debug').on('click', toggleKonggomulDebugDump);
   $('#tua-copy-debug').on('click', copyKonggomulDebugDump);
@@ -6424,7 +6674,22 @@ function renderSettings() {
 }
 
 function hydrateGlobalSettingsUI(options = {}) {
+  $('#tua-display-position').val(getSettings().displayPosition);
   renderProfileOptions(options);
+}
+
+function readDisplayPositionUI() {
+  const settings = getSettings();
+  const position = normalizeDisplayPosition($('#tua-display-position').val());
+  if (settings.displayPosition === position) return;
+  rememberDockScroll();
+  settings.displayPosition = position;
+  refreshDockPlacement();
+  syncPanelViewportRepairEvents();
+  updatePanelResizeObservation();
+  if (panelEl?.classList.contains('tua-visible')) applyVisualSettings();
+  restoreDockScroll();
+  saveSettings();
 }
 
 function readGlobalSettingsUI() {
@@ -6602,6 +6867,133 @@ function isPanelViewportConstrained() {
   return Math.abs(base.width - safe.width) > 2 || Math.abs(base.height - safe.height) > 2;
 }
 
+function getDockHeightLimits(hostHeight, composerHeight, mobile) {
+  const available = Math.max(1, Math.floor(hostHeight - composerHeight));
+  // Some mobile keyboards and RP toolbars leave less than one header and input.
+  // Let the host scroll both complete controls into view until the keyboard closes.
+  if (mobile && available < 60) return { min: 100, max: 100, room: 32, preferred: 100, overflow: true };
+  // Give both input rows space before reserving extra RP history on a soft keyboard.
+  const room = Math.min(96, Math.floor(available * 0.32), Math.max(0, available - 90));
+  const max = available - room;
+  const min = Math.min(mobile ? 158 : 145, max);
+  // The design proportions refer to the full chat column, including the RP input.
+  const preferred = Math.max(min, Math.min(max, Math.round(hostHeight * 0.38)));
+  return { min, max, room, preferred };
+}
+
+function measureDockHeightLimits() {
+  const mobile = window.matchMedia('(max-width: 640px), (pointer: coarse)').matches;
+  return getDockHeightLimits(dockHost.clientHeight, document.getElementById('form_sheld')?.offsetHeight || 0, mobile);
+}
+
+function setDockHeight(height, limits) {
+  const next = Math.max(limits.min, Math.min(limits.max, Math.round(height)));
+  const style = panelEl.style;
+  const value = `${next}px`;
+  if (style.getPropertyValue('--tua-dock-height') !== value) style.setProperty('--tua-dock-height', value);
+  const grip = panelEl.querySelector('#tua-dock-resize');
+  grip.setAttribute('aria-valuemin', String(limits.min));
+  grip.setAttribute('aria-valuemax', String(limits.max));
+  grip.setAttribute('aria-valuenow', String(next));
+  return next;
+}
+
+function applyDockGeometry() {
+  if (!dockHost) return;
+  const viewport = window.visualViewport;
+  const keyboardVisible = viewport && viewport.height + 2 < window.innerHeight;
+  const style = dockHost.style;
+  // On a soft keyboard the visual viewport may shrink before ST's layout viewport.
+  if (keyboardVisible) {
+    const visibleHeight = Math.max(1, Math.floor(viewport.offsetTop + viewport.height - dockHost.getBoundingClientRect().top));
+    const cap = `${visibleHeight}px`;
+    if (style.getPropertyValue('--tua-dock-viewport') !== cap) style.setProperty('--tua-dock-viewport', cap);
+  } else if (style.getPropertyValue('--tua-dock-viewport')) {
+    style.removeProperty('--tua-dock-viewport');
+  }
+  if (dockResize) return;
+  const limits = measureDockHeightLimits();
+  dockHost.classList.toggle('tua-dock-overflow', limits.overflow === true);
+  dockHost.classList.toggle('tua-dock-rp-tight', Boolean(keyboardVisible && limits.room < 24));
+  const roomMinimum = `${limits.room}px`;
+  if (style.getPropertyValue('--tua-dock-rp-min') !== roomMinimum) style.setProperty('--tua-dock-rp-min', roomMinimum);
+  const settings = getSettings();
+  const saved = Number(settings.dockHeights[settings.displayPosition]);
+  setDockHeight(Number.isFinite(saved) && saved > 0 ? saved : limits.preferred, limits);
+}
+
+function saveDockHeight(height) {
+  const settings = getSettings();
+  if (settings.dockHeights[settings.displayPosition] === height) return;
+  settings.dockHeights[settings.displayPosition] = height;
+  saveSettings();
+}
+
+function stopDockResize() {
+  if (!dockResize) return;
+  const { grip, pointerId, controller, frame } = dockResize;
+  dockResize = null;
+  controller.abort();
+  if (frame !== null) cancelAnimationFrame(frame);
+  if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+  panelEl?.classList.remove('tua-dock-resizing');
+}
+
+function startDockResize(event) {
+  if (!dockHost || dockResize || (event.button !== 0 && event.pointerType !== 'touch')) return;
+  const limits = measureDockHeightLimits();
+  if (limits.min === limits.max) return;
+  const grip = event.currentTarget;
+  try { grip.setPointerCapture(event.pointerId); } catch { return; }
+  event.preventDefault();
+  event.stopPropagation();
+  const controller = new AbortController();
+  const gesture = { grip, controller, pointerId: event.pointerId, frame: null,
+    limits, startY: event.clientY, height: panelEl.offsetHeight, delta: 0 };
+  dockResize = gesture;
+  panelEl.classList.add('tua-dock-resizing');
+  const { signal } = controller;
+  grip.addEventListener('pointermove', e => {
+    if (e.pointerId !== gesture.pointerId) return;
+    gesture.delta = gesture.startY - e.clientY;
+    if (gesture.frame !== null) return;
+    gesture.frame = requestAnimationFrame(() => {
+      gesture.frame = null;
+      setDockHeight(gesture.height + gesture.delta, gesture.limits);
+    });
+  }, { signal });
+  const end = e => {
+    if (e.pointerId !== gesture.pointerId) return;
+    const delta = gesture.startY - e.clientY;
+    stopDockResize();
+    if (e.type === 'pointerup' && Math.abs(delta) >= 1) {
+      const next = setDockHeight(gesture.height + delta, measureDockHeightLimits());
+      if (next !== gesture.height) saveDockHeight(next);
+    } else applyDockGeometry();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(type, end, { signal });
+}
+
+function resizeDockFromKeyboard(event) {
+  if (!dockHost || dockResize || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const limits = measureDockHeightLimits();
+  const step = event.shiftKey ? 32 : 8;
+  const current = panelEl.offsetHeight;
+  const next = event.key === 'Home' ? limits.min : event.key === 'End' ? limits.max
+    : current + (event.key === 'ArrowUp' ? step : -step);
+  const height = setDockHeight(next, limits);
+  if (height !== current) saveDockHeight(height);
+}
+
+function syncPanelViewportRepairEvents() {
+  if (panelEl?.classList.contains('tua-visible') &&
+      !(panelEl.classList.contains('tua-docked') && panelEl.classList.contains('tua-collapsed'))) {
+    bindPanelViewportRepairEvents();
+  } else unbindPanelViewportRepairEvents();
+}
+
 function schedulePanelViewportRepair() {
   // A closed panel is sized/positioned when it is next shown. Keep the
   // minimized floating button clamped, but don't repaint themes on resize.
@@ -6609,8 +7001,11 @@ function schedulePanelViewportRepair() {
   panelViewportRepairRaf = requestAnimationFrame(() => {
     panelViewportRepairRaf = null;
     if (!panelEl?.classList.contains('tua-visible')) return;
-    applyViewportPanelSize();
-    applyPanelPosition();
+    if (panelEl.classList.contains('tua-docked')) applyDockGeometry();
+    else {
+      applyViewportPanelSize();
+      applyPanelPosition();
+    }
   });
 }
 
@@ -6682,7 +7077,7 @@ function applyThemeUI() {
     panelEl.setAttribute('data-tua-theme', themeKey);
     panelEl.style.setProperty('--tua-current-intro-icon', JSON.stringify(theme.introIcon || ''));
     $('#tua-title-icon').text(theme.titleIcon).toggle(!!theme.titleIcon);
-    $('#tua-title-text').text(simple ? '' : uiText('app.short'));
+    $('#tua-title-text').text(simple && !panelEl.classList.contains('tua-docked') ? '' : uiText('app.short'));
     $('#tua-settings-icon').text(theme.titleIcon).toggle(!!theme.titleIcon);
     $('#tua-settings-title-text').text(uiText(simple ? 'app.settingsShort' : 'app.settings'));
     // Keep functional Font Awesome icons through theme changes.
@@ -6690,6 +7085,7 @@ function applyThemeUI() {
     refreshSendButtonState();
     $('#tua-collapsed-button .tua-collapsed-emoji').text(theme.titleIcon).toggle(!!theme.titleIcon);
   }
+  if (dockRestoreButton) dockRestoreButton.textContent = theme.titleIcon || THEMES.konggomul.titleIcon;
   const entryIcon = document.querySelector('#tua-extension-menu-entry .tua-extension-menu-icon');
   if (entryIcon) {
     if (entryIcon.textContent !== theme.menuIcon) entryIcon.textContent = theme.menuIcon;
@@ -6714,14 +7110,15 @@ function applyVisualSettings() {
   const s = getSettings();
   document.documentElement.style.setProperty('--tua-font-size', `${s.fontSize}px`);
   document.documentElement.style.setProperty('--tua-speaker-avatar-size', `${s.speakerAvatarSize}px`);
-  applyViewportPanelSize();
+  const docked = panelEl?.classList.contains('tua-docked');
+  if (!docked) applyViewportPanelSize();
   if (panelEl) {
     panelEl.classList.toggle('tua-collapsed', !!s.collapsed);
     panelEl.classList.toggle('tua-fixed-scrollbar', s.fixedScrollbar !== false);
   }
   applyRoomActionsCollapseState();
   applyThemeUI();
-  applyPanelPosition();
+  if (!docked) applyPanelPosition();
 }
 
 function setStatus(_text) { /* v4.5.0: keep settings panel quiet; no visible action status text. */ }
@@ -6741,12 +7138,14 @@ function renderAll() {
   if (!homeVisible) {
     const activeRoom = getActiveRoom();
     $('#tua-active-room-title').text(`${activeRoom?.pinned ? '📌 ' : ''}${getRoomDisplayTitle(activeRoom)}`);
-    $('#tua-pin-room').toggleClass('active', !!activeRoom?.pinned).attr('title', uiText(activeRoom?.pinned ? 'panel.unpinRoom' : 'panel.pinRoom'));
+    const pinLabel = uiText(activeRoom?.pinned ? 'panel.unpinRoom' : 'panel.pinRoom');
+    $('#tua-pin-room').toggleClass('active', !!activeRoom?.pinned).attr({ title: pinLabel, 'aria-label': pinLabel });
   }
   panelEl.classList.toggle('tua-group-active', !homeVisible && currentMode === 'groupTalk');
   if ($('#tua-in-panel-settings').hasClass('open')) hydratePanelSettingsUI();
   if (homeVisible) renderHome();
   else {
+    restoreRoomDraft();
     renderMessages({ updateLists: false });
     renderRoomList();
     renderPendingQuote();
@@ -6877,7 +7276,9 @@ function toggleRoomList(force) {
   const list = $('#tua-room-list');
   if (!list.length) return;
   const open = typeof force === 'boolean' ? force : !list.hasClass('open');
+  if (!open && !list.hasClass('open')) return;
   list.toggleClass('open', open);
+  $('#tua-active-room-title').attr('aria-expanded', String(open));
   if (open) renderRoomList();
 }
 
@@ -6898,7 +7299,8 @@ function renderRoomList() {
   }
   const markup = rows.join('');
   if (list[0]._tuaRoomListMarkup === markup) return;
-  list.empty().append(markup);
+  list.children('.tua-room-item').remove();
+  list.append(markup);
   list[0]._tuaRoomListMarkup = markup;
   list.find('.tua-room-item')
     .on('click.tuaRoom', async function (e) {
@@ -6945,6 +7347,11 @@ function scrollMessagesToBottom() {
   else run();
 }
 
+function hasMessageSelection(box) {
+  const selection = window.getSelection?.();
+  return !!selection && !selection.isCollapsed && selection.containsNode(box, true);
+}
+
 function renderMessages({ updateLists = true } = {}) {
   if (!canRenderPanel()) { panelRenderPending = true; homeRenderPending = true; return; }
   if (homeVisible) { renderHome(); return; }
@@ -6954,18 +7361,19 @@ function renderMessages({ updateLists = true } = {}) {
   if (getRoomMode(room) === 'groupTalk') {
     renderGroupMessages(room);
   } else {
+    const follow = box.scrollHeight - box.clientHeight - box.scrollTop < 48 && !hasMessageSelection(box);
     const userName = getUserKongtalkNickname();
     const speaker = getSpeakerName(room);
     const avatarUrl = getKongtalkCharacterAvatarUrl(getSpeakerCharacter(room));
     const labels = getMessageRenderLabels();
-    const { changed } = reconcileMessageNodes(box, room, (node, message) => {
+    const { changed, switched } = reconcileMessageNodes(box, room, (node, message) => {
       const name = message.role === 'declaration' ? '' : message.role === 'user' ? userName : speaker;
       const showAvatar = !!(name && message.role === 'assistant' && !message.loading && !message.error);
       return updateMessageNode(node, message, name, showAvatar ? avatarUrl : '', showAvatar, labels);
     });
     if (changed) {
       hideContextMenu();
-      scrollMessagesToBottom();
+      if (switched || follow) box.scrollTop = box.scrollHeight;
     }
   }
   if (updateLists) renderRoomList();
@@ -6988,10 +7396,11 @@ function switchAssistantVariant(messageId, direction) {
   renderMessages();
 }
 
-function bindVariantNavigationHandlers(node) {
-  $(node).find('.tua-variant-nav button')
-    .on('pointerdown.tuaVariant pointerup.tuaVariant pointercancel.tuaVariant', e => e.stopPropagation())
-    .on('click.tuaVariant', function (e) {
+function bindVariantNavigationHandlers(box) {
+  const buttons = '.tua-variant-nav button';
+  $(box)
+    .on('pointerdown.tuaVariant pointerup.tuaVariant pointercancel.tuaVariant', buttons, e => e.stopPropagation())
+    .on('click.tuaVariant', buttons, function (e) {
       e.preventDefault();
       e.stopPropagation();
       const messageId = $(this).closest('.tua-msg').data('id');
@@ -7062,12 +7471,12 @@ function ensureContextMenu() {
     if (!contextMenuEl.contains(e.target) && !e.target.closest('.tua-msg')) hideContextMenu();
   };
   contextMenuEl.addEventListener('click', contextMenuButtonClickHandler);
-  document.addEventListener('click', contextMenuDocumentClickHandler);
   return contextMenuEl;
 }
 
 function hideContextMenu() {
   if (contextMenuEl) contextMenuEl.classList.remove('open');
+  if (contextMenuDocumentClickHandler) document.removeEventListener('click', contextMenuDocumentClickHandler);
 }
 
 function openContextMenuForMessage(id, x, y) {
@@ -7081,17 +7490,21 @@ function openContextMenuForMessage(id, x, y) {
   if (editButton) editButton.disabled = !canEditMessage(getActiveRoom()?.messages.find(item => item.id === id));
   const deleteButton = menu.querySelector('[data-action="delete"]');
   if (deleteButton) deleteButton.disabled = generationInFlight;
+  document.addEventListener('click', contextMenuDocumentClickHandler);
   showContextMenuAt(menu, x, y);
 }
 
 function showContextMenuAt(menu, x, y) {
   if (!menu) return;
+  const viewport = dockHost ? getViewportBounds() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  menu.style.maxHeight = dockHost ? `${Math.max(1, viewport.height - 8)}px` : '';
+  menu.style.overflowY = dockHost ? 'auto' : '';
   menu.style.left = '0px';
   menu.style.top = '0px';
   menu.classList.add('open');
   const rect = menu.getBoundingClientRect();
-  const left = Math.max(0, Math.min(Number(x) || 0, window.innerWidth - rect.width - 4));
-  const top = Math.max(0, Math.min(Number(y) || 0, window.innerHeight - rect.height - 4));
+  const left = Math.max(viewport.left, Math.min(Number(x) || 0, viewport.left + viewport.width - rect.width - 4));
+  const top = Math.max(viewport.top, Math.min(Number(y) || 0, viewport.top + viewport.height - rect.height - 4));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }
@@ -7123,12 +7536,12 @@ function ensureRoomContextMenu() {
     if (!roomContextMenuEl.contains(e.target) && !e.target.closest('.tua-room-item, #tua-active-room-title')) hideRoomContextMenu();
   };
   roomContextMenuEl.addEventListener('click', roomContextMenuButtonClickHandler);
-  document.addEventListener('click', roomContextMenuDocumentClickHandler);
   return roomContextMenuEl;
 }
 
 function hideRoomContextMenu() {
   if (roomContextMenuEl) roomContextMenuEl.classList.remove('open');
+  if (roomContextMenuDocumentClickHandler) document.removeEventListener('click', roomContextMenuDocumentClickHandler);
 }
 
 async function openRoomContextMenuForRoom(roomId, x, y, ownerKey = roomStateCharKey) {
@@ -7146,6 +7559,7 @@ async function openRoomContextMenuForRoom(roomId, x, y, ownerKey = roomStateChar
   menu.dataset.tuaTheme = getThemeKey();
   const modeButton = menu.querySelector('[data-action="change-mode"]');
   if (modeButton) modeButton.disabled = generationInFlight || ['guestOoc', 'groupTalk'].includes(getRoomMode(roomState.rooms.find(item => item.id === roomId)));
+  document.addEventListener('click', roomContextMenuDocumentClickHandler);
   showContextMenuAt(menu, x, y);
 }
 
@@ -7200,15 +7614,15 @@ function cancelMessageLongPress() {
   messageLongPressState = null;
 }
 
-function bindMessagePressHandlers(node) {
-  if (node.classList.contains('tua-locked')) return;
-  $(node)
-    .on('contextmenu.tuaPress', function (e) {
+function bindMessagePressHandlers(box) {
+  const messages = '.tua-msg:not(.tua-locked)';
+  $(box)
+    .on('contextmenu.tuaPress', messages, function (e) {
       e.preventDefault();
       cancelMessageLongPress();
       openContextMenuForMessage($(this).data('id'), e.clientX, e.clientY);
     })
-    .on('pointerdown.tuaPress', function (e) {
+    .on('pointerdown.tuaPress', messages, function (e) {
       if (e.button !== undefined && e.button !== 0) return;
       if (e.pointerType === 'mouse' && e.buttons !== 1) return;
       const id = $(this).data('id');
@@ -7223,13 +7637,13 @@ function bindMessagePressHandlers(node) {
         messageLongPressTimer = null;
       }, MESSAGE_LONG_PRESS_MS);
     })
-    .on('pointermove.tuaPress', function (e) {
+    .on('pointermove.tuaPress', messages, function (e) {
       if (!messageLongPressState) return;
       const dx = Math.abs(e.clientX - messageLongPressState.x);
       const dy = Math.abs(e.clientY - messageLongPressState.y);
       if (dx > MESSAGE_LONG_PRESS_MOVE_CANCEL_PX || dy > MESSAGE_LONG_PRESS_MOVE_CANCEL_PX) cancelMessageLongPress();
     })
-    .on('pointerup.tuaPress pointercancel.tuaPress pointerleave.tuaPress', cancelMessageLongPress);
+    .on('pointerup.tuaPress pointercancel.tuaPress pointerleave.tuaPress', messages, cancelMessageLongPress);
 }
 
 function ensureExtensionMenuEntry() {
@@ -7243,13 +7657,22 @@ function ensureExtensionMenuEntry() {
   entry.setAttribute('role', 'button');
   entry.setAttribute('tabindex', '0');
   entry.innerHTML = `<span class="tua-extension-menu-icon extensionsMenuExtensionButton">${escapeHtml(getTheme().menuIcon)}</span><span class="tua-extension-menu-text">${uiHtml('app.title')}</span>`;
-  entry.addEventListener('click', () => {
+  entry.addEventListener('click', async () => {
     const st = getSettings();
     if (!st.enabled) {
       st.enabled = true;
       saveSettings();
       hydrateGlobalSettingsUI();
     }
+    if (!panelEl && roomStateCharKey !== getCharKey() && !isSharedRoomStore(roomStateCharKey)) {
+      try {
+        if (!await loadRooms({ storageKey: getCharKey() })) return;
+      } catch (error) {
+        alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
+        return;
+      }
+    }
+    if (!runtimeActive || !lifecycleEnabled) return;
     setPanelVisible(true);
   });
   entry.addEventListener('keydown', (e) => {
@@ -7265,13 +7688,27 @@ function ensureExtensionMenuEntry() {
 function ensureLauncher() {
   return ensureExtensionMenuEntry();
 }
+
+function restoreRoomDraft() {
+  const key = activeRoomId ? JSON.stringify([roomStateCharKey, activeRoomId]) : null;
+  if (key === composerDraftKey) return;
+  composerDraftKey = key;
+  $('#tua-input').val(roomDrafts.get(key) || '');
+  autoGrowInput();
+}
+
+function clearRoomDraft(ownerKey = roomStateCharKey, roomId = activeRoomId) {
+  roomDrafts.delete(JSON.stringify([ownerKey, roomId]));
+  $('#tua-input').val('');
+  autoGrowInput();
+}
+
 function autoGrowInput() {
   const el = document.getElementById('tua-input');
   if (!el) return;
   const min = 34;
   el.style.height = `${min}px`;
   el.style.height = `${Math.max(min, el.scrollHeight)}px`;
-  el.style.overflowY = 'hidden';
 }
 
 
@@ -7279,7 +7716,7 @@ function bindRuntimeEvents() {
   const context = ctx();
   if (!chatChangedHandler) {
     chatChangedHandler = async () => {
-      if (!runtimeActive || !lifecycleEnabled || cleanInProgress) return;
+      if (!runtimeActive || !lifecycleEnabled || cleanInProgress || !panelEl) return;
       const eventEpoch = lifecycleEpoch;
       try {
         // The room state still belongs to the previous character until the new load
@@ -7288,15 +7725,11 @@ function bindRuntimeEvents() {
         if (generationInFlight && (isSharedRoomStore(roomStateCharKey) || !isGenerationStorageContextCurrent(activeGenerationTask))) {
           await cancelCurrentGeneration({ persist: true, render: false, announce: false });
         }
-        if (homeVisible) {
-          // Refresh the current RP character's room list, not a last-room route.
-          if (!generationInFlight) await loadRooms({ expectedLifecycleEpoch: eventEpoch, storageKey: getCharKey() });
-          else renderHome();
-        } else if (isSharedRoomStore(roomStateCharKey)) {
-          renderAll();
-        } else {
-          await loadRooms({ expectedLifecycleEpoch: eventEpoch, storageKey: getCharKey() });
-        }
+        const owner = getCharKey();
+        const needsOwnerSwitch = roomStateCharKey !== owner
+          && (homeVisible ? !generationInFlight : !isSharedRoomStore(roomStateCharKey));
+        if (needsOwnerSwitch) await loadRooms({ expectedLifecycleEpoch: eventEpoch, storageKey: owner });
+        else renderAll();
       } catch (error) {
         console.warn('[Konggomul] CHAT_CHANGED handler failed', error);
       }
@@ -7331,6 +7764,10 @@ function cleanupRuntimeState() {
   runtimeActive = false;
   unbindRuntimeEvents();
   unbindPanelViewportRepairEvents();
+  stopDockResize();
+  clearDockHost();
+  removeDockRestoreButton();
+  dockScrollPosition = null;
   document.getElementById('tua-extension-menu-entry')?.remove();
   clearTimeout(longPressTimer);
   longPressTimer = null;
@@ -7361,6 +7798,7 @@ function cleanupRuntimeState() {
     roomContextMenuDocumentClickHandler = null;
   }
   pendingQuote = null;
+  composerDraftKey = null;
   pendingPersonaChoice = false;
   lastRequestPreview = null;
   dataManageScope = 'character';
@@ -7375,6 +7813,7 @@ function cleanupRuntimeState() {
   collapsedSuppressTimer = null;
   resizeObserver?.disconnect();
   resizeObserver = null;
+  resizeObservationTarget = null;
   if (panelEl) $(panelEl).remove();
   panelEl = null;
   $('#tua-settings').remove();
@@ -7411,16 +7850,13 @@ async function init() {
     if (!filesLoaded || !lifecycleEnabled || runEpoch !== lifecycleEpoch) return false;
     bindLegacyCharacterKeys();
     renderSettings();
-    ensurePanel();
     if (!ensureLauncher()) return false;
-    applyVisualSettings();
     homeVisible = true;
     const loaded = await loadRooms({ expectedLifecycleEpoch: runEpoch });
     if (!loaded || !lifecycleEnabled || cleanInProgress || runEpoch !== lifecycleEpoch) return false;
-    bindRuntimeEvents();
     const startupSettings = getSettings();
     if (startupSettings.enabled && startupSettings.openOnStart) {
-      startupSettings.collapsed = true;
+      if (startupSettings.displayPosition === 'floating') startupSettings.collapsed = true;
       setPanelVisible(true, { persistPreference: false });
     }
     initialized = true;
@@ -7552,6 +7988,7 @@ export async function onClean() {
   clearPendingVoiceNoteSave();
   cancelPendingInitialization();
   cleanupRuntimeState();
+  roomDrafts.clear();
   try {
     if (generationInFlight) await cancelCurrentGeneration({ persist: false, render: false, announce: false });
     await roomSaveQueue.catch(() => undefined);
