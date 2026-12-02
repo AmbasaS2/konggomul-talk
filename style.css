@@ -3272,7 +3272,9 @@ body.tua-panel-resizing-body {
   max-width: 100% !important;
 }
 
-#tua-settings :is(#tua-setting-profile, #tua-display-position, #tua-dock-restore-side) {
+#tua-settings #tua-dock-position-row[hidden] { display: none !important; }
+
+#tua-settings :is(#tua-setting-profile, #tua-display-position, #tua-display-mode) {
   min-width: 0 !important;
   max-width: min(100%, 320px) !important;
 }
