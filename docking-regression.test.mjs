@@ -57,6 +57,8 @@ test('an immovable keyboard-constrained grip preserves the saved dock height', (
   assert.equal(captures, 0);
   assert.deepEqual(saves, []);
   limits.max = 200;
+  startDockResize({ button:0, target:{closest:()=>true}, currentTarget:{setPointerCapture() { captures++; }} });
+  assert.equal(captures, 0, 'header buttons never start a resize');
   resizeDockFromKeyboard(arrow);
   assert.deepEqual(saves, [108]);
 });
