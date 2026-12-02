@@ -353,6 +353,14 @@ const fixture = function () {
     eq(fallback.style.order,getComputedStyle(document.getElementById('send_but')).order,'fallback matches send flex order');
     extensions.style.display='';
     refreshDockPlacement();
+    const sendAnchor=document.getElementById('send_but');
+    sendAnchor.style.position='absolute';
+    extensions.style.display='none';
+    refreshDockPlacement();
+    check(document.getElementById('tua-dock-restore').classList.contains('tua-dock-restore-absolute'),'absolute Send gets an adjacent fallback');
+    sendAnchor.style.position='';
+    extensions.style.display='';
+    refreshDockPlacement();
     eq(document.querySelectorAll('#tua-dock-restore').length,1,'only one restore icon after anchor change');
     eq(restore.type,'button','never submits the RP input');
     document.getElementById('tua-dock-restore').click();

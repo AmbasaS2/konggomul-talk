@@ -4788,6 +4788,18 @@ body.tua-panel-resizing-body {
   cursor: pointer;
 }
 
+/* Some themes position Send independently of its toolbar (iRiver).
+   Reserve space in the composer only while that fallback is present. */
+#form_sheld #tua-dock-restore.tua-dock-restore-absolute {
+  position: absolute !important;
+  right: calc(var(--tua-dock-restore-size) + var(--tua-dock-send-right, 0px) + 2px) !important;
+  bottom: var(--tua-dock-send-bottom, 0px) !important;
+  z-index: 1;
+}
+#nonQRFormItems:has(#tua-dock-restore.tua-dock-restore-absolute) > #send_textarea {
+  width: calc(100% - var(--iriver-send-control-size, var(--bottomFormBlockSize, 27px)) - 24px) !important;
+  flex-basis: calc(100% - var(--iriver-send-control-size, var(--bottomFormBlockSize, 27px)) - 24px) !important;
+}
 #form_sheld #tua-dock-restore[hidden] { display: none !important; }
 #form_sheld #tua-dock-restore:is(:hover, :focus-visible) { opacity: 1; }
 

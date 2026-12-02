@@ -5436,7 +5436,13 @@ function ensureDockRestoreButton(placement) {
   });
   // Match the anchor's flex order; DOM insertion alone is insufficient
   // because SillyTavern assigns an explicit order to its extension menu.
-  button.style.order = getComputedStyle(anchor).order;
+  const anchorStyle = getComputedStyle(anchor);
+  button.style.order = anchorStyle.order;
+  if (!after && anchorStyle.position === 'absolute') {
+    button.classList.add('tua-dock-restore-absolute');
+    button.style.setProperty('--tua-dock-send-right', anchorStyle.right === 'auto' ? '0px' : anchorStyle.right);
+    button.style.setProperty('--tua-dock-send-bottom', anchorStyle.bottom === 'auto' ? '0px' : anchorStyle.bottom);
+  }
   if (after) anchor.after(button);
   else anchor.before(button);
   dockRestoreButton = button;
