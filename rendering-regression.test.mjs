@@ -409,7 +409,7 @@ const fixture = function () {
       child.body.innerHTML = `<div id="tua-panel" class="tua-visible tua-docked tua-home-active"
         data-tua-theme="melonSoda" style="--tua-font-size:12px;--tua-dock-height:245px">
         <div class="tua-window"><div class="tua-header"><div class="tua-titlebox"><div class="tua-title">🍈 <span id="tua-title-text">Kongtalk</span><button id="tua-dock-menu">☰</button><span class="tua-dock-room-title">Room A</span></div></div>
-        <div class="tua-header-actions"><button id="tua-home-new">＋ <span class="tua-home-new-label">New conversation</span></button><button id="tua-settings-open">⚙</button><button id="tua-collapse">−</button><button id="tua-close">×</button></div><div id="tua-dock-resize"></div></div>
+        <div class="tua-header-actions"><button id="tua-home-new"><span class="tua-home-new-glyph" aria-hidden="true">＋</span><i class="fa-solid fa-plus tua-dock-new-icon" aria-hidden="true"></i> <span class="tua-home-new-label">New conversation</span></button><button id="tua-settings-open"><i class="fa-solid fa-gear"></i></button><button id="tua-collapse"><i class="fa-solid fa-minus"></i></button><button id="tua-close"><i class="fa-solid fa-xmark"></i></button></div><div id="tua-dock-resize"></div></div>
         <div id="tua-room-list" class="tua-room-list"></div>
         <div id="tua-home" class="tua-home"><div class="tua-home-list-heading">Rooms</div><div class="tua-home-search-wrap"><input id="tua-home-search" type="search" placeholder="Find rooms"></div>
         <div id="tua-home-list" class="tua-home-list">${cards}</div></div><div id="tua-mode-picker" class="tua-mode-picker">Mode selection</div><div id="tua-in-panel-settings" class="tua-in-panel-settings">Settings</div><div class="tua-input-row"><textarea id="tua-input"></textarea><button id="tua-send">🍈</button></div></div></div>
@@ -440,6 +440,8 @@ const fixture = function () {
         SmartThemeEmColor:'#be91a5', SmartThemeUnderlineColor:'#b993a3',
       })) child.documentElement.style.setProperty('--'+key,value);
       const plus = child.getElementById('tua-home-new');
+      check(plus.querySelector('.fa-solid.fa-plus'),'dock uses Font Awesome plus');
+      eq(view.getComputedStyle(plus.querySelector('.tua-home-new-glyph')).display,'none','legacy plus glyph hidden in dock');
       const colorProbe = child.createElement('div');
       colorProbe.style.cssText = 'position:absolute;visibility:hidden;background:var(--tua-button-bg);border:1px solid var(--tua-line)';
       panel.append(colorProbe);
@@ -456,6 +458,18 @@ const fixture = function () {
           const control = view.getComputedStyle(child.getElementById(id));
           eq(control.borderTopWidth,'0px',theme+' other header controls stay borderless');
           eq(control.backgroundColor,'rgba(0, 0, 0, 0)',theme+' other header controls stay transparent');
+        }
+        const controls=['tua-home-new','tua-settings-open','tua-collapse','tua-close'].map(id=>child.getElementById(id));
+        const bounds=controls.map(el=>el.getBoundingClientRect());
+        const glyphs=controls.map(el=>el.querySelector('.fa-solid'));
+        for (let i=0;i<controls.length;i++) {
+          eq(view.getComputedStyle(glyphs[i]).fontSize,'11px',theme+' matched icon scale');
+          eq(view.getComputedStyle(glyphs[i]).lineHeight,'11px',theme+' matched icon line height');
+          eq(bounds[i].width,bounds[0].width,theme+' identical button width');
+          eq(bounds[i].height,bounds[0].height,theme+' identical button height');
+          const g=glyphs[i].getBoundingClientRect(), b=bounds[i];
+          check(Math.abs(g.left+g.width/2-b.left-b.width/2)<=1 && Math.abs(g.top+g.height/2-b.top-b.height/2)<=1,theme+' centered glyph');
+          if(i>0) check(Math.abs(bounds[i].left-bounds[i-1].right-2)<=1,theme+' uniform header gap');
         }
       }
       panel.dataset.tuaTheme = previousTheme;
@@ -578,7 +592,7 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
     const html='<!doctype html><meta charset="utf-8"><style>#tua-messages{height:140px;overflow:auto}.tua-msg{min-height:30px}</style>'+
       '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"><div id="options_button"></div><div id="extensionsMenuButton" style="order:4"></div></div><textarea id="send_textarea"></textarea><div id="rightSendForm"><div id="send_but" style="order:2"></div></div></div></div>'+
       '<select id="tua-display-position"><option>floating</option><option>above</option><option>below</option></select><select id="tua-dock-restore-side"><option>left</option><option>right</option></select>'+
-      '<div id="tua-panel"><div id="tua-home"><button id="tua-home-new">＋ <span class="tua-home-new-label">New conversation</span></button><div class="tua-home-list-heading">Rooms</div><div class="tua-home-search-wrap"><input id="tua-home-search"><button id="tua-home-search-clear"></button></div><div id="tua-home-list"></div></div>'+
+      '<div id="tua-panel"><div id="tua-home"><button id="tua-home-new"><span class="tua-home-new-glyph" aria-hidden="true">＋</span><i class="fa-solid fa-plus tua-dock-new-icon" aria-hidden="true"></i> <span class="tua-home-new-label">New conversation</span></button><div class="tua-home-list-heading">Rooms</div><div class="tua-home-search-wrap"><input id="tua-home-search"><button id="tua-home-search-clear"></button></div><div id="tua-home-list"></div></div>'+
       '<div class="tua-header"><button id="tua-dock-menu" hidden></button><span class="tua-dock-room-title" hidden></span><div class="tua-header-actions"><button id="tua-home-button"></button><button id="tua-collapse"></button><button id="tua-settings-open"></button></div><div id="tua-dock-resize" hidden></div></div>'+
       '<div class="tua-roombar-wrap"><div class="tua-roombar"><button id="tua-active-room-title"></button><div class="tua-room-actions"><button id="tua-pin-room"></button></div></div></div>'+
       '<span id="tua-char-name"></span><span id="tua-mode-badge"></span><div id="tua-room-list"></div>'+
