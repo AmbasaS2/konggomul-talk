@@ -1,5 +1,8 @@
 {
   "konggomul.dock.position": "顯示位置",
+  "konggomul.dock.restoreSide": "最小化圖示位置",
+  "konggomul.dock.left": "左側",
+  "konggomul.dock.right": "右側",
   "konggomul.dock.floating": "浮動",
   "konggomul.dock.above": "輸入框上方",
   "konggomul.dock.below": "輸入框下方",

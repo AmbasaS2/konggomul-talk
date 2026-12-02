@@ -1,5 +1,8 @@
 {
   "konggomul.dock.position": "표시 위치",
+  "konggomul.dock.restoreSide": "최소화 아이콘 위치",
+  "konggomul.dock.left": "왼쪽",
+  "konggomul.dock.right": "오른쪽",
   "konggomul.dock.floating": "플로팅",
   "konggomul.dock.above": "입력창 위",
   "konggomul.dock.below": "입력창 아래",

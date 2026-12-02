@@ -1,5 +1,8 @@
 {
   "konggomul.dock.position": "Posición en pantalla",
+  "konggomul.dock.restoreSide": "Posición del icono minimizado",
+  "konggomul.dock.left": "Izquierda",
+  "konggomul.dock.right": "Derecha",
   "konggomul.dock.floating": "Flotante",
   "konggomul.dock.above": "Encima del campo",
   "konggomul.dock.below": "Debajo del campo",
