@@ -42,14 +42,14 @@ A fresh load opens **Home** instead of automatically selecting the last conversa
 
 - **New conversation:** Open the mode picker to create a room.
 - **Conversations:** See pinned rooms first, then rooms ordered by their latest messages.
-- **Search:** Find rooms by title or by Group Talk participant names.
-- **Open a room / return home:** Select a saved room to open its own history; use the house button in the chat header to return.
+- **Search:** Find rooms by title or participant names. In docked mode, open the room menu to show search.
+- **Open a room / return home:** Select a saved room to open its own history. In floating mode, use the house button; in docked mode, use the room menu to show the list.
 - **Which rooms appear:** Normal rooms belong to the current RP character. Saved Guest Talk and Group Talk rooms remain accessible across RP changes.
 
 <details>
 <summary>Home layout and storage notes</summary>
 
-The Home screen does not create a separate room or duplicate chat data. Home and chat headers keep the same height within each theme. Only the eight header/room-toolbar function buttons use Font Awesome; the theme mascot and send-button emojis stay unchanged.
+The Home screen does not create a separate room or duplicate chat data. Home and chat headers keep the same height within each theme. Header and room-toolbar function icons use Font Awesome; the theme mascot and send-button emojis stay unchanged.
 
 </details>
 
@@ -64,12 +64,12 @@ Konggomul Talk automatically follows the **SillyTavern UI language**. No separat
 
 ## ⚙️ Extension Settings
 
-Manage the display position, connection API, saved conversation cleanup, and debug logs under **Extensions → Konggomul Talk (콩고물 톡)**.
+Manage the display position, minimized icon position, connection API, saved conversation cleanup, and debug logs under **Extensions → Konggomul Talk (콩고물 톡)**.
 
 | Setting | Description |
 |---|---|
 | **Minimized icon position** | **Left** (after Extensions) or **Right** (before Send). Applies immediately when docked and minimized. Floating mode is unaffected. |
-| **Display position** | **Floating** (default), **Above input**, or **Below input**. In docked mode, drag the header outside its buttons to resize; minimize to the small theme icon beside the RP input and click it to restore. Closing removes the icon. Floating geometry and the two dock heights are saved independently. |
+| **Display position** | **Floating** (default), **Above input**, or **Below input**. In docked mode, drag the header outside its buttons to resize; minimize to the small theme icon beside the RP input and click it to restore. Closing removes the icon. Floating geometry and docked Home/conversation heights are saved independently for each dock position. |
 | **Connection Profile (연결 프로필)** | Selects a connection profile saved in Connection Manager. Opening the settings or accessing the selector refreshes the list; deleted profiles are not kept in the active list. A missing selected profile is retained and never falls back to the main API. Leave it blank to use the current main API. |
 | **Conversation Data Cleanup (대화 데이터 정리)** | Choose **Reset all conversation data** (ordinary, Guest and Group Talk) or **Reset by character** (ordinary rooms of the selected character, including unmatched stored characters). A blank default room is shown without saving an empty file. Voice notes, main RP chats, theme and connection settings are kept. |
 | **🐞 Debug Logs (디버그 로그)** | Shows recent request and error information and lets you copy or clear the logs. |
@@ -435,14 +435,14 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 - **새로운 대화:** 모드를 선택해 새 대화방을 만듭니다.
 - **대화 목록:** 고정한 방을 먼저 보여주고, 나머지는 실제 최근 메시지 순으로 정렬합니다.
-- **검색:** 방 이름이나 그룹톡 참여 캐릭터 이름으로 찾습니다.
-- **방 열기 / 홈으로 돌아가기:** 방을 누르면 해당 방의 저장 기록이 열리고, 채팅방 상단의 집 모양 버튼으로 홈에 돌아갑니다.
+- **검색:** 방 이름이나 참여 캐릭터 이름으로 찾습니다. 도킹에서는 방 메뉴를 눌러 검색창을 엽니다.
+- **방 열기 / 홈으로 돌아가기:** 방을 누르면 해당 방의 저장 기록이 열립니다. 플로팅에서는 상단 집 모양 버튼, 도킹에서는 방 메뉴로 목록을 엽니다.
 - **표시되는 방:** 일반 콩톡방은 현재 RP 캐릭터의 것만 표시하며, 저장된 게스트톡과 그룹톡은 RP가 바뀌어도 열 수 있습니다.
 
 <details>
 <summary>홈 화면 구성과 데이터 관련 설명</summary>
 
-홈 화면은 새 대화방이나 별도의 기록을 만들지 않습니다. 홈과 채팅방의 상단바 높이는 테마별로 같고, 상단·대화방 관리용 기능 버튼 8개만 Font Awesome을 사용합니다. 테마 대표 이모지와 전송 버튼 이모지는 그대로 유지합니다.
+홈 화면은 새 대화방이나 별도의 기록을 만들지 않습니다. 홈과 채팅방의 상단바 높이는 테마별로 같고, 상단·대화방 관리용 기능 아이콘에는 Font Awesome을 사용합니다. 테마 대표 이모지와 전송 버튼 이모지는 그대로 유지합니다.
 
 </details>
 
@@ -457,12 +457,12 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## ⚙️ 확장 설정
 
-**확장 설정 → 콩고물 톡**에서 표시 위치, 연결 API, 저장된 대화 데이터 정리와 디버그 로그를 관리합니다.
+**확장 설정 → 콩고물 톡**에서 표시 위치, 최소화 아이콘 위치, 연결 API, 저장된 대화 데이터 정리와 디버그 로그를 관리합니다.
 
 | 설정 | 설명 |
 |---|---|
 | **최소화 아이콘 위치** | **왼쪽**(확장 메뉴 뒤) 또는 **오른쪽**(전송 버튼 앞). 도킹 최소화 상태에서도 즉시 적용되며 플로팅에는 영향을 주지 않습니다. |
-| **표시 위치** | **플로팅**(기본값), **입력창 위**, **입력창 아래** 중 선택합니다. 도킹 상태에서는 상단바의 빈 부분을 끌어 높이를 조절하고, 최소화하면 RP 입력창 옆에 작은 테마 아이콘이 남습니다. 아이콘을 누르면 복원되고 닫으면 아이콘도 사라집니다. 플로팅 위치·크기와 위·아래 도킹 높이는 각각 저장됩니다. |
+| **표시 위치** | **플로팅**(기본값), **입력창 위**, **입력창 아래** 중 선택합니다. 도킹 상태에서는 상단바의 빈 부분을 끌어 높이를 조절하고, 최소화하면 RP 입력창 옆에 작은 테마 아이콘이 남습니다. 아이콘을 누르면 복원되고 닫으면 아이콘도 사라집니다. 플로팅 위치·크기와 위·아래 도킹의 홈·대화방 높이는 각각 저장됩니다. |
 | **연결 프로필** | Connection Manager에 저장된 연결 프로필을 선택합니다. 비워두면 현재 메인 API를 사용합니다. |
 | **대화 데이터 정리** | **전체 데이터 초기화**(일반 콩톡·게스트톡·그룹톡) 또는 **캐릭터별 대화 초기화**(선택한 캐릭터의 일반 콩톡방)를 선택합니다. 설치된 캐릭터와 매칭되지 않는 저장 데이터도 선택할 수 있습니다. 빈 기본 방은 화면에만 만들며 빈 파일을 저장하지 않습니다. 말투 메모·메인 RP·테마·연결 설정은 유지됩니다. |
 | **🐞 디버그 로그** | 최근 요청과 오류 정보를 확인하고, 로그를 복사하거나 비웁니다. |
