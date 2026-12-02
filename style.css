@@ -4596,6 +4596,7 @@ body.tua-panel-resizing-body {
 
 #tua-panel.tua-docked .tua-header-actions {
   gap: 2px !important;
+  align-items: center !important;
   flex: 0 0 auto;
 }
 
@@ -4612,6 +4613,11 @@ body.tua-panel-resizing-body {
 }
 
 #tua-panel.tua-docked .tua-header-actions button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+  line-height: 1 !important;
   width: var(--tua-dock-button-width) !important;
   min-width: var(--tua-dock-button-width) !important;
   height: var(--tua-dock-button-height) !important;
@@ -4629,7 +4635,13 @@ body.tua-panel-resizing-body {
 }
 
 #tua-panel.tua-docked .tua-header-actions button > .fa-solid,
-#tua-panel.tua-docked #tua-dock-menu > .fa-solid { font-size: 11px !important; }
+#tua-panel.tua-docked #tua-dock-menu > .fa-solid {
+  font-size: 11px !important;
+  line-height: 1 !important;
+  text-align: center;
+  width: 1em;
+  flex: 0 0 1em;
+}
 
 #tua-panel.tua-docked #tua-room-actions button {
   display: inline-flex;
@@ -4782,8 +4794,12 @@ body.tua-panel-resizing-body {
   background: var(--tua-button-hover) !important;
 }
 
+/* Preserve the floating Home button's original text; use the shared
+   Font Awesome glyph system only in the dock header. */
+#tua-panel:not(.tua-docked) #tua-home-new .tua-dock-new-icon { display: none !important; }
+#tua-panel.tua-docked .tua-header #tua-home-new .tua-home-new-glyph,
 #tua-panel.tua-docked .tua-header #tua-home-new .tua-home-new-label,
-#tua-panel.tua-docked .tua-home-list-heading { display: none; }
+#tua-panel.tua-docked .tua-home-list-heading { display: none !important; }
 
 #tua-panel.tua-docked .tua-header #tua-dock-menu:not([hidden]) {
   display: inline-flex;
