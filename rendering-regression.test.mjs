@@ -308,11 +308,14 @@ const fixture = function () {
     const roomTools=document.getElementById('tua-pin-room').closest('.tua-roombar-wrap');
     const roomList=document.getElementById('tua-room-list');
     const host=form.parentElement;
+    const newButton=document.getElementById('tua-home-new'), search=document.querySelector('.tua-home-search-wrap');
     input.value='Unsent draft';
     const place=value=>{$('#tua-display-position').val(value);readDisplayPositionUI();};
     place('above');
     eq(panelEl.nextElementSibling,form,'above native composer');
     eq(title.parentElement.className,'tua-dock-room-title','same room title in dock header');
+    eq(newButton.parentElement.className,'tua-header-actions','same new room button in dock header');
+    eq(search.parentElement.className,'tua-header','same search control in dock header');
     eq(document.getElementById('tua-settings-open').nextElementSibling.id,'tua-collapse','docked settings precedes minimize');
     eq(roomTools.parentElement,roomList,'management actions live inside the room picker');
     toggleRoomList(true);
@@ -345,6 +348,8 @@ const fixture = function () {
     place('floating');
     eq(panelEl.parentElement,document.body,'floating location restored');
     eq(title.parentElement.className,'tua-roombar','original title location restored');
+    eq(newButton.parentElement.id,'tua-home','new button restored to original Home');
+    eq(search.previousElementSibling.className,'tua-home-list-heading','search restored to original Home position');
     eq(title.closest('.tua-roombar-wrap'),roomTools,'floating toolbar and handlers restored');
     eq(document.getElementById('tua-collapse').nextElementSibling.id,'tua-settings-open','floating header keeps original control order');
     eq(saves,0,'presentation changes do not write room data');
@@ -364,9 +369,10 @@ const fixture = function () {
           <span class="tua-home-room-preview">Room preview</span></span></button>`).join('');
       child.body.innerHTML = `<div id="tua-panel" class="tua-visible tua-docked tua-home-active"
         data-tua-theme="melonSoda" style="--tua-font-size:12px;--tua-dock-height:245px">
-        <div class="tua-window"><div class="tua-header">Kongtalk</div><div id="tua-home" class="tua-home">
-        <button id="tua-home-new">New conversation</button><div class="tua-home-list-heading">Rooms</div>
+        <div class="tua-window"><div class="tua-header"><div class="tua-titlebox"><div class="tua-title">🍈 Kongtalk</div></div>
         <div class="tua-home-search-wrap"><input id="tua-home-search" type="search" placeholder="Find rooms"></div>
+        <div class="tua-header-actions"><button id="tua-home-new">＋ <span class="tua-home-new-label">New conversation</span></button><button id="tua-settings-open">⚙</button><button id="tua-collapse">−</button><button id="tua-close">×</button></div></div>
+        <div id="tua-home" class="tua-home"><div class="tua-home-list-heading">Rooms</div>
         <div id="tua-home-list" class="tua-home-list">${cards}</div></div></div></div>
         <div id="leftSendForm" style="--iriver-send-control-size:31px">
           <button type="button" id="tua-dock-restore">🍈</button></div>
@@ -382,6 +388,18 @@ const fixture = function () {
       const view = frame.contentWindow;
       eq(view.getComputedStyle(home).overflowY,'auto','dock Home owns scroll');
       eq(view.getComputedStyle(child.getElementById('tua-home-search')).fontSize,'12px','dock search follows existing font size');
+      const header=panel.querySelector('.tua-header'), rect=header.getBoundingClientRect();
+      check(rect.height<=30,'mobile dock header is a single compact row');
+      for(const selector of ['#tua-home-new','#tua-home-search','#tua-settings-open','#tua-collapse','#tua-close']){
+        const item=child.querySelector(selector).getBoundingClientRect();
+        check(item.width>0 && item.top>=rect.top-1 && item.bottom<=rect.bottom+1 && item.right<=rect.right+1,selector+' fits header row');
+      }
+      eq(view.getComputedStyle(child.querySelector('.tua-home-new-label')).display,'none','no separate new conversation label');
+      check(list.firstElementChild.getBoundingClientRect().top-header.getBoundingClientRect().bottom<12,'room list starts directly under header');
+      const originalRows=list.innerHTML;
+      list.innerHTML=cards.split('</button>')[0]+'</button>';
+      check(panel.getBoundingClientRect().height<130,'one-room Home does not occupy the saved conversation height');
+      list.innerHTML=originalRows;
       const roomAction = child.createElement('button');
       roomAction.title = 'Delete room';
       const actionRow = child.createElement('div');
@@ -432,7 +450,7 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
     const html='<!doctype html><meta charset="utf-8"><style>#tua-messages{height:140px;overflow:auto}.tua-msg{min-height:30px}</style>'+
       '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"><div id="options_button"></div><div id="extensionsMenuButton"></div></div><textarea id="send_textarea"></textarea></div></div>'+
       '<select id="tua-display-position"><option>floating</option><option>above</option><option>below</option></select>'+
-      '<div id="tua-panel"><button id="tua-home-button"></button><div id="tua-home"><input id="tua-home-search"><button id="tua-home-search-clear"></button><div id="tua-home-list"></div></div>'+
+      '<div id="tua-panel"><button id="tua-home-button"></button><div id="tua-home"><button id="tua-home-new">＋ <span class="tua-home-new-label">New conversation</span></button><div class="tua-home-list-heading">Rooms</div><div class="tua-home-search-wrap"><input id="tua-home-search"><button id="tua-home-search-clear"></button></div><div id="tua-home-list"></div></div>'+
       '<div class="tua-header"><span class="tua-dock-room-title" hidden></span><div class="tua-header-actions"><button id="tua-collapse"></button><button id="tua-settings-open"></button></div><div id="tua-dock-resize" hidden></div></div>'+
       '<div class="tua-roombar-wrap"><div class="tua-roombar"><button id="tua-active-room-title"></button><button id="tua-pin-room"></button></div></div>'+
       '<span id="tua-char-name"></span><span id="tua-mode-badge"></span><div id="tua-room-list"></div>'+

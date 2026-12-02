@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.3
+ * 🐕 콩고물 톡 v5.6.4
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.3';
+const EXTENSION_VERSION = '5.6.4';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -3601,7 +3601,7 @@ function ensurePanel() {
       <div id="tua-room-list" class="tua-room-list"></div>
       <div id="tua-mode-picker" class="tua-mode-picker"></div>
       <section id="tua-home" class="tua-home" aria-label="${uiHtml('home.title')}">
-        <button type="button" id="tua-home-new" class="tua-home-new">＋ ${uiHtml('home.newChat')}</button>
+        <button type="button" id="tua-home-new" class="tua-home-new" title="${uiHtml('home.newChat')}" aria-label="${uiHtml('home.newChat')}"><span aria-hidden="true">＋</span> <span class="tua-home-new-label">${uiHtml('home.newChat')}</span></button>
         <div class="tua-home-list-heading">${uiHtml('home.list')}</div>
         <div class="tua-home-search-wrap">
           <input type="search" id="tua-home-search" placeholder="${uiHtml('home.search')}" aria-label="${uiHtml('home.search')}">
@@ -5432,13 +5432,21 @@ function refreshDockPlacement() {
     const slot = panelEl.querySelector('.tua-dock-room-title');
     const collapseButton = header.querySelector('#tua-collapse');
     const settingsButton = header.querySelector('#tua-settings-open');
+    const home = panelEl.querySelector('#tua-home');
+    const newButton = panelEl.querySelector('#tua-home-new');
+    const search = panelEl.querySelector('.tua-home-search-wrap');
+    const actions = header.querySelector('.tua-header-actions');
     slot.hidden = !docked;
     panelEl.querySelector('#tua-dock-resize').hidden = !docked;
     if (docked) {
       slot.append(title);
       panelEl.querySelector('#tua-room-list').prepend(roomBar);
       collapseButton.before(settingsButton);
+      header.insertBefore(search, actions);
+      settingsButton.before(newButton);
     } else {
+      home.prepend(newButton);
+      home.querySelector('.tua-home-list-heading').after(search);
       roomBar.querySelector('.tua-roombar').prepend(title);
       header.after(roomBar);
       collapseButton.after(settingsButton);
