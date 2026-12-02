@@ -93,6 +93,10 @@ async function fileDelete(path, context) {
 
 async function fileRead(path, context) {
   if (!await fileExists(path, context)) return null;
+  return readVerifiedFile(path, context);
+}
+
+async function readVerifiedFile(path, context) {
   const result = await fetch(path, { method: 'GET', cache: 'no-store', headers: apiHeaders(context) });
   if (!result.ok) throw new Error('Could not read stored room data (' + result.status + ')');
   let parsed;
@@ -174,13 +178,22 @@ function validateRoomSnapshot(ownerKey, saved) {
 }
 
 export async function readRoomSnapshot(ownerKey, context) {
-  const named = validateRoomSnapshot(ownerKey, await fileRead(roomFilePath(ownerKey), context));
-  const old = validateRoomSnapshot(ownerKey, await fileRead(legacyRoomFilePath(ownerKey), context));
-  if (named && old) {
+  return (await locateRoomSnapshot(ownerKey, context)).snapshot;
+}
+
+async function locateRoomSnapshot(ownerKey, context) {
+  const named = roomFilePath(ownerKey);
+  const old = legacyRoomFilePath(ownerKey);
+  const found = await postJson('/api/files/verify', { urls: [named, old] }, context);
+  const hasNamed = found?.[named] === true;
+  const hasOld = found?.[old] === true;
+  if (hasNamed && hasOld) {
     throw new Error('Duplicate old and new room files for one character; inspect before writing: ' + ownerKey);
   }
-  const saved = named || old;
-  return saved ? { data: saved.data, revision: saved.revision, writeId: saved.writeId || '' } : null;
+  const path = hasOld ? old : named;
+  const saved = hasNamed || hasOld ? validateRoomSnapshot(ownerKey, await readVerifiedFile(path, context)) : null;
+  const snapshot = saved ? { data: saved.data, revision: saved.revision, writeId: saved.writeId || '' } : null;
+  return { path, snapshot };
 }
 
 
@@ -197,7 +210,7 @@ export async function deleteRoomIndex(context) {
 export async function writeRoomSnapshot(ownerKey, data, expectedRevision, context, ownerLabel = '', expectedWriteId = '') {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid room snapshot data');
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error('Invalid room snapshot revision');
-  const current = await readRoomSnapshot(ownerKey, context);
+  const { path, snapshot: current } = await locateRoomSnapshot(ownerKey, context);
   if ((current?.revision || 0) !== expectedRevision || (current?.writeId || '') !== expectedWriteId) {
     throw new Error('Room data changed on another device. Changes were not overwritten: ' + ownerKey);
   }
@@ -212,8 +225,6 @@ export async function writeRoomSnapshot(ownerKey, data, expectedRevision, contex
   };
   // Existing hash-only filenames remain untouched; only newly created owner
   // files receive the new readable ASCII prefix.
-  const oldPath = legacyRoomFilePath(ownerKey);
-  const path = await fileExists(oldPath, context) ? oldPath : roomFilePath(ownerKey);
   await fileWrite(path, payload, context);
   return { revision: payload.revision, writeId: payload.writeId };
 }

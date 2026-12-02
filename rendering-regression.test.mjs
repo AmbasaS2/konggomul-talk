@@ -26,7 +26,8 @@ const functions = [
   'renderHome','renderRoomList','toggleRoomList','canRenderPanel','canRenderMessages',
   'setPanelVisible','setPanelCollapsed','renderAll','renderPendingQuote','syncComposerUI','setComposerBusy',
   'bindVariantNavigationHandlers','bindMessagePressHandlers','cancelMessageLongPress',
-  'switchAssistantVariant','scrollMessagesToBottom','markCollapsedUnreadReply','clearCollapsedUnreadReply',
+  'switchAssistantVariant','scrollMessagesToBottom','hasMessageSelection','markCollapsedUnreadReply','clearCollapsedUnreadReply',
+  'restoreRoomDraft','clearRoomDraft','autoGrowInput',
   'closeSettingsPanel','closeModePicker','hideContextMenu',
   'getActiveGenerationKeepLoadingId','isGenerationPlaceholderMessage','isOrphanGenerationPlaceholder',
 ].map(extract).join('\n');
@@ -41,6 +42,9 @@ const fixture = function () {
   let generationInFlight = false, activeGenerationTask = null, groupStartPending = false;
   let pendingQuote = null, messageLongPressState = null, messageLongPressTimer = null;
   let contextMenuEl = null, modePickerTargetRoomId = null, roomContextSuppressClick = false;
+  let contextMenuDocumentClickHandler = null;
+  const roomDrafts = new Map();
+  let composerDraftKey = null;
   let saves = 0, sortCalls = 0, menuCalls = [], callbacks = new Map(), nextTimer = 1;
   const MESSAGE_LONG_PRESS_MS = 850, MESSAGE_LONG_PRESS_MOVE_CANCEL_PX = 12;
   const avatar = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -74,6 +78,10 @@ const fixture = function () {
   const hydratePanelSettingsUI = () => {};
   const applyVisualSettings = () => panelEl.classList.toggle('tua-collapsed',settings.collapsed);
   const ensurePanel = () => {};
+  const bindRuntimeEvents = () => {};
+  const bindPanelViewportRepairEvents = () => {};
+  const unbindPanelViewportRepairEvents = () => {};
+  const updatePanelResizeObservation = () => {};
   const refreshSendButtonState = () => {};
   const hideRoomContextMenu = () => {};
   const openContextMenuForMessage = id => menuCalls.push(String(id));
@@ -105,6 +113,7 @@ const fixture = function () {
       ...(mode==='groupTalk'&&i%2?{speakerKey:'alice',speakerName:'Alice'}:{})
     }))}]};
     generationInFlight=false; activeGenerationTask=null; pendingQuote=null; saves=0; menuCalls=[];
+    composerDraftKey=null; roomDrafts.clear();
     callbacks.clear(); cancelMessageLongPress();
     $('#tua-room-list').removeClass('open').empty(); delete $('#tua-room-list')[0]._tuaRoomListMarkup;
     $('#tua-home-list').empty(); delete $('#tua-home-list')[0]._tuaHomeMarkup;
@@ -113,6 +122,48 @@ const fixture = function () {
   const rows = () => Array.from(box.children);
   const byId = id => rows().find(node => node.dataset.id===id);
   const unchanged = old => old.forEach(node => eq(byId(node.dataset.id),node,'retained message '+node.dataset.id));
+  bindMessagePressHandlers(box);
+  bindVariantNavigationHandlers(box);
+
+  run('draft restores by room and owner with no save', () => {
+    reset(4);
+    restoreRoomDraft();
+    const aliceKey=composerDraftKey;
+    roomDrafts.set(aliceKey,'draft for Alice');
+    roomStateCharKey='bob';
+    restoreRoomDraft();
+    eq($('#tua-input').val(),'','same room ID for Bob starts empty');
+    roomDrafts.set(composerDraftKey,'draft for Bob');
+    roomStateCharKey='alice';
+    restoreRoomDraft();
+    eq($('#tua-input').val(),'draft for Alice','Alice draft restored');
+    clearRoomDraft();
+    eq(roomDrafts.has(aliceKey),false,'sent draft removed');
+    eq(roomDrafts.size,1,'Bob draft remains');
+    eq(saves,0,'drafts stay in memory');
+  });
+
+  run('replies preserve reading position and DOM selection', () => {
+    reset(30);
+    renderMessages();
+    box.scrollTop=90;
+    const room=getActiveRoom();
+    room.messages.push({id:'next',role:'assistant',content:'Next'});
+    renderMessages();
+    eq(box.scrollTop,90,'reader above bottom stays put');
+    box.scrollTop=box.scrollHeight;
+    const before=box.scrollTop;
+    const range=document.createRange();
+    range.selectNodeContents(byId('next'));
+    const selection=window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    room.messages.push({id:'after',role:'assistant',content:'After'});
+    renderMessages();
+    eq(box.scrollTop,before,'selection prevents bottom following');
+    eq(selection.toString().includes('Next'),true,'selected text remains');
+    selection.removeAllRanges();
+  });
   const observe = node => { const observer = new MutationObserver(()=>{});observer.observe(node,{childList:true,subtree:true,attributes:true,characterData:true});return observer; };
   // The exact scroll cancellation binding installed once by ensurePanel.
   $(box).on('scroll.tuaPressCancel',cancelMessageLongPress);
@@ -149,10 +200,11 @@ const fixture = function () {
   run('variant clicks preserve avatar, bubble, navigation and old handlers',()=>{
     reset(25); const m=getActiveRoom().messages[23];m.variants=['first','second'];m.variantIndex=0;m.content='first';
     renderMessages(); const old=rows(), node=byId('m23'), name=node.querySelector('.tua-msg-name'), bubble=node.querySelector('.tua-bubble'), nav=node.querySelector('.tua-variant-nav'), next=nav.querySelector('[data-variant-direction="1"]');
-    const eventCount=window.jQuery._data(next,'events').click.length;
+    const eventCount=window.jQuery._data(box,'events').click.length;
+    eq(window.jQuery._data(next,'events'),undefined,'variant button needs no direct handlers');
     next.click(); unchanged(old);eq(node.querySelector('.tua-msg-name'),name,'name identity');eq(node.querySelector('.tua-bubble'),bubble,'bubble identity');eq(node.querySelector('.tua-variant-nav'),nav,'nav identity');eq(nav.querySelector('[data-variant-direction="1"]'),next,'button identity');
     eq(bubble.textContent,'second','swiped content');eq(nav.querySelector('span').textContent,'2/2','counter');eq(saves,1,'one save');
-    renderMessages();eq(window.jQuery._data(next,'events').click.length,eventCount,'no repeated binding');
+    renderMessages();eq(window.jQuery._data(box,'events').click.length,eventCount,'no repeated binding');
     next.click();eq(bubble.textContent,'first','second swipe');eq(saves,2,'one additional save');
     generationInFlight=true;setComposerBusy(true);check(next.disabled,'busy disables nav');
     generationInFlight=false;setComposerBusy(false);check(!next.disabled,'completion enables nav');
@@ -201,14 +253,26 @@ const fixture = function () {
   run('mobile pointer press, move/scroll cancellation, PC contextmenu and event reuse',()=>{
     reset(25);renderMessages();const node=byId('m23');
     const fire=(type,extra={})=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'touch',button:0,buttons:1,clientX:20,clientY:20,...extra}));
-    const original=window.jQuery._data(node,'events').pointerdown[0].handler;
-    renderMessages();renderMessages();eq(window.jQuery._data(node,'events').pointerdown.length,1,'one pointer handler');eq(window.jQuery._data(node,'events').pointerdown[0].handler,original,'same handler');
+    const original=window.jQuery._data(box,'events').pointerdown[0].handler;
+    renderMessages();renderMessages();
+    eq(window.jQuery._data(node,'events'),undefined,'message needs no direct gesture handlers');
+    eq(window.jQuery._data(box,'events').pointerdown.length,2,'press and variant share container bindings');
+    eq(window.jQuery._data(box,'events').pointerdown[0].handler,original,'same handler');
     fire('pointerdown');fire('pointermove',{clientX:50});flushTimers();eq(menuCalls.length,0,'move cancels');
     fire('pointerdown');box.dispatchEvent(new Event('scroll'));flushTimers();eq(menuCalls.length,0,'scroll cancels');
     fire('pointerdown');fire('pointerup');flushTimers();eq(menuCalls.length,0,'release cancels');
     fire('pointerdown');flushTimers();eq(menuCalls.join(','),'m23','long press');
     node.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:20,clientY:20}));eq(menuCalls.join(','),'m23,m23','PC right click');
     fire('pointerdown');getActiveRoom().messages=getActiveRoom().messages.filter(m=>m.id!=='m23');renderMessages();flushTimers();eq(menuCalls.length,2,'deleted pressed row cancels');
+  });
+  run('one thousand messages share a fixed number of gesture handlers',()=>{
+    reset(1000);
+    const count=()=>Object.values(window.jQuery._data(box,'events')).reduce((sum,handlers)=>sum+handlers.length,0);
+    const before=count();
+    renderMessages();
+    eq(rows().length,1000,'all long-room nodes rendered');
+    eq(count(),before,'the container still has the same number of handlers');
+    check(rows().every(node=>!window.jQuery._data(node,'events')),'no message row has a gesture binding');
   });
   run('group turns retain earlier messages and scroll position; minimized delivery keeps unread badge',()=>{
     reset(40,'groupTalk');renderAll();const old=rows();box.scrollTop=75;const top=box.scrollTop;
@@ -254,7 +318,7 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
     const match=result.stdout.match(/<pre id="result">([A-Za-z0-9+/=]+)<\/pre>/);
     assert.ok(match,'browser fixture did not finish');
     const cases=JSON.parse(Buffer.from(match[1],'base64').toString('utf8'));
-    assert.equal(cases.length,11);
+    assert.equal(cases.length,14);
     for(const result of cases) await t.test(result.name,()=>assert.ok(result.pass,result.error));
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });

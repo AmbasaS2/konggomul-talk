@@ -95,6 +95,7 @@ test('legacy identity binding preserves unique owner and archives ambiguous file
 
 function fileFixture() {
   const files = new Map(); let seq=0, queue=Promise.resolve(), requests=0;
+  const verifies = [];
   const environment={crypto:{randomUUID:()=> 'id-'+(++seq)}, navigator:{locks:{request:(name,work)=>{
     requests++; assert.equal(name,'konggomul-room-storage-v1');
     const pending=queue.then(work);queue=pending.catch(()=>{});return pending;
@@ -104,16 +105,30 @@ function fileFixture() {
   const fetchStub=async (path,opts)=>{
     const body=opts.body?JSON.parse(opts.body):null;
     let result;
-    if(path==='/api/files/verify') result=Object.fromEntries(body.urls.map(url=>[url,files.has(url)]));
+    if(path==='/api/files/verify') {
+      verifies.push(body.urls);
+      result=Object.fromEntries(body.urls.map(url=>[url,files.has(url)]));
+    }
     else if(path==='/api/files/upload') {const target='/user/files/'+body.name;files.set(target,JSON.parse(body.data));result={path:target};}
     else if(path==='/api/files/delete'){files.delete(body.path);result={};}
     else if(opts.method==='GET'&&files.has(path)) result=files.get(path);
     else throw Error('unexpected request '+path);
     return {ok:true,json:async()=>clone(result)};
   };
-  const f=new Function('globalThis','fetch','Blob','FileReader',storage.replace(/^export /gm,'')+'\nreturn {withRoomStorageLock,writeRoomSnapshot,readRoomSnapshot,roomFilePath,ROOM_FILE_FORMAT}')(environment,fetchStub,BlobStub,ReaderStub);
-  return {...f,files,context:{getRequestHeaders:()=>({})},requests:()=>requests};
+  const f=new Function('globalThis','fetch','Blob','FileReader',storage.replace(/^export /gm,'')+'\nreturn {withRoomStorageLock,writeRoomSnapshot,readRoomSnapshot,roomFilePath,legacyRoomFilePath,ROOM_FILE_FORMAT}')(environment,fetchStub,BlobStub,ReaderStub);
+  return {...f,files,verifies,context:{getRequestHeaders:()=>({})},requests:()=>requests};
 }
+
+test('one probe looks up both room file names and keeps the existing hash-only path on save', async()=>{
+  const f=fileFixture(), key='old.png';
+  const old=f.legacyRoomFilePath(key), named=f.roomFilePath(key);
+  f.files.set(old,{format:f.ROOM_FILE_FORMAT,ownerKey:key,revision:1,data:{rooms:[]}});
+  await f.writeRoomSnapshot(key,{rooms:[{id:'saved'}]},1,f.context);
+  assert.deepEqual(f.verifies,[[named,old],[old]]);
+  assert.equal(f.files.has(named),false);
+  f.files.set(named,clone(f.files.get(old)));
+  await assert.rejects(f.readRoomSnapshot(key,f.context),/Duplicate old and new room files/);
+});
 
 test('legacy snapshot upgrades without losing data; same-revision foreign writer is detected', async()=>{
   const f=fileFixture(), key='avatar:月.png';
@@ -247,9 +262,9 @@ test('main API pending promise prevents overlapping Konggomul requests and relea
 });
 
 test('generation save failure releases busy state even when loading cleanup also fails',async()=>{
-  const f=fixture(['runAssistantGeneration'],[
+  const f=fixture(['runAssistantGeneration','getUnansweredMessage'],[
     "let roomState={rooms:[{id:'r',messages:[{id:'old',content:'hello'}]}]},roomStateCharKey='A',activeRoomId='r',lifecycleEpoch=1,persistenceEpoch=1,lifecycleEnabled=true,cleanInProgress=false,generationInFlight=false,generationTaskCounter=0,activeGenerationTask=null;",
-    "let busy=false,calls=0;const $=()=>({val(){}}),getRoomMode=()=> 'kongtalk',isSharedRoomStore=()=>false,getCharKey=()=> 'A',getActiveRoom=()=>roomState.rooms[0],getCurrentRpSignature=()=> 'rp',checkGuestPersonaBeforeGeneration=async()=>true,hasRealConversationMessage=()=>true,isGenerationStorageContextCurrent=()=>true,setComposerBusy=x=>busy=x,setPanelVisible=()=>{},removeStaleLoadingMessages=()=>{},saveRooms=async()=>{calls++;throw Error('save failed');};",
+    "let busy=false,calls=0;const panelEl=null,getRoomMode=()=> 'kongtalk',isSharedRoomStore=()=>false,getCharKey=()=> 'A',getActiveRoom=()=>roomState.rooms[0],getCurrentRpSignature=()=> 'rp',getCurrentGuestPersonaBinding=()=>({key:'persona'}),checkGuestPersonaBeforeGeneration=async()=>true,hasRealConversationMessage=()=>true,isGenerationStorageContextCurrent=()=>true,setComposerBusy=x=>busy=x,setPanelVisible=()=>{},removeStaleLoadingMessages=()=>{},saveRooms=async()=>{calls++;throw Error('save failed');};",
     "class AbortController{constructor(){this.signal={aborted:false};}}",
     "const removeGenerationLoadingMessages=task=>{roomState.rooms[0].messages=roomState.rooms[0].messages.filter(m=>m.id!==task.loadingId);return true;};",
   ].join('\n'),'{runAssistantGeneration,state:()=>({busy,calls,activeGenerationTask,generationInFlight,roomState})}');
