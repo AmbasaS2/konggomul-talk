@@ -403,6 +403,8 @@ const fixture = function () {
       const header=panel.querySelector('.tua-header'), rect=header.getBoundingClientRect();
       check(rect.height<=30,'mobile dock header is a single compact row');
       eq(view.getComputedStyle(child.getElementById('tua-title-text')).display,'none','no dock app title');
+      eq(view.getComputedStyle(child.querySelector('.tua-title')).fontWeight,'400','dock title typography is regular');
+      eq(view.getComputedStyle(child.getElementById('tua-home-new')).fontWeight,'400','dock plus button is regular');
       eq(child.getElementById('tua-home-search').getBoundingClientRect().width,0,'search hidden until room menu opens');
       for(const selector of ['#tua-home-new','#tua-dock-menu','#tua-settings-open','#tua-collapse','#tua-close']){
         const item=child.querySelector(selector).getBoundingClientRect();
@@ -413,6 +415,13 @@ const fixture = function () {
       const originalRows=list.innerHTML;
       list.innerHTML=cards.split('</button>')[0]+'</button>';
       check(panel.getBoundingClientRect().height<130,'one-room Home does not occupy the saved conversation height');
+      panel.style.setProperty('--tua-dock-home-height','180px');
+      eq(panel.getBoundingClientRect().height,180,'manual Home height overrides automatic content size');
+      panel.classList.remove('tua-home-active');
+      eq(panel.getBoundingClientRect().height,245,'manual Home size does not change conversation height');
+      panel.classList.add('tua-home-active');
+      eq(panel.getBoundingClientRect().height,180,'manual Home size is retained when returning');
+      panel.style.removeProperty('--tua-dock-home-height');
       list.innerHTML=originalRows;
       panel.classList.add('tua-dock-menu-open');
       child.getElementById('tua-room-list').classList.add('open');

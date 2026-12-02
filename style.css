@@ -4593,7 +4593,7 @@ body.tua-panel-resizing-body {
   height: var(--tua-dock-button-height);
   padding: 0 11px 0 0 !important;
   font-size: var(--tua-font-size) !important;
-  font-weight: 650 !important;
+  font-weight: 400 !important;
   line-height: 1.25 !important;
 }
 
@@ -4817,6 +4817,14 @@ body.tua-panel-resizing-body {
 }
 
 #tua-panel.tua-docked .tua-header button { cursor: pointer !important; }
+
+/* Keep dock header typography normal; the original floating title and the
+   Font Awesome glyphs retain their own styling. */
+#tua-panel.tua-docked .tua-header,
+#tua-panel.tua-docked .tua-header :is(.tua-title, .tua-titlebox, .tua-dock-room-title, button, button > span, #tua-title-icon) {
+  font-weight: 400 !important;
+  letter-spacing: normal !important;
+}
 #tua-panel.tua-docked #tua-dock-resize { pointer-events: none; }
 #tua-panel.tua-docked #tua-room-list .tua-home-search-wrap { margin: 3px 0; }
 #tua-panel.tua-docked #tua-room-list #tua-home-search {
@@ -4860,17 +4868,17 @@ body.tua-panel-resizing-body {
 /* A short room list leaves the remaining space to RP. The saved height still
    caps long lists and is restored for chat, settings and mode selection. */
 #tua-panel.tua-docked.tua-home-active:not(.tua-home-choosing-mode):not(.tua-home-settings-open):not(.tua-dock-menu-open):not(.tua-collapsed) {
-  height: auto !important;
-  max-height: var(--tua-dock-height, 38%) !important;
+  height: var(--tua-dock-home-height, auto) !important;
+  max-height: var(--tua-dock-home-height, var(--tua-dock-height, 38%)) !important;
 }
 
 #tua-panel.tua-docked.tua-home-active:not(.tua-home-choosing-mode):not(.tua-home-settings-open):not(.tua-dock-menu-open) .tua-window {
-  height: auto !important;
-  max-height: var(--tua-dock-height, 38%);
+  height: var(--tua-dock-home-height, auto) !important;
+  max-height: var(--tua-dock-home-height, var(--tua-dock-height, 38%));
 }
 
 #tua-panel.tua-docked.tua-home-active:not(.tua-home-choosing-mode):not(.tua-home-settings-open):not(.tua-dock-menu-open) #tua-home {
-  max-height: max(0px, calc(var(--tua-dock-height, 170px) - var(--tua-dock-header-height) - 2px));
+  max-height: max(0px, calc(var(--tua-dock-home-height, var(--tua-dock-height, 170px)) - var(--tua-dock-header-height) - 2px));
 }
 
 @media (max-width: 640px), (pointer: coarse) {
