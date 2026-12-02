@@ -12,7 +12,7 @@ import { countRoomData } from './room-reset.js';
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.0';
+const EXTENSION_VERSION = '5.6.1';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -127,8 +127,8 @@ const UI_ENGLISH = Object.freeze({
   "settings.profile": "Connection profile",
   "dock.position": "Display position",
   "dock.floating": "Floating",
-  "dock.above": "Docked — above the RP composer",
-  "dock.below": "Docked — below the RP composer",
+  "dock.above": "Above input",
+  "dock.below": "Below input",
   "dock.resize": "Adjust docked panel height",
   "settings.cleanup": "Conversation data cleanup",
   "settings.debug": "Debug logs",
@@ -3604,7 +3604,7 @@ function ensurePanel() {
           <input type="search" id="tua-home-search" placeholder="${uiHtml('home.search')}" aria-label="${uiHtml('home.search')}">
           <button type="button" id="tua-home-search-clear" aria-label="${uiHtml('home.clearSearch')}" title="${uiHtml('home.clearSearch')}">×</button>
         </div>
-        <div id="tua-home-list" class="tua-home-list" role="list"></div>
+        <div id="tua-home-list" class="tua-home-list" role="list" aria-label="${uiHtml('home.list')}"></div>
       </section>
       <div id="tua-in-panel-settings" class="tua-in-panel-settings">
         <div class="tua-settings-title"><span id="tua-settings-icon">🐕</span><span id="tua-settings-title-text">${uiHtml('app.settings')}</span></div>
@@ -5359,7 +5359,7 @@ function restoreDockScroll() {
 
 function clearDockHost() {
   if (!dockHost) return;
-  dockHost.classList.remove('tua-dock-host');
+  dockHost.classList.remove('tua-dock-host', 'tua-dock-rp-tight');
   dockHost.style.removeProperty('--tua-dock-viewport');
   dockHost.style.removeProperty('--tua-dock-rp-min');
   dockHost = null;
@@ -5415,14 +5415,18 @@ function refreshDockPlacement() {
     const roomBar = panelEl.querySelector('.tua-roombar-wrap');
     const title = panelEl.querySelector('#tua-active-room-title');
     const slot = panelEl.querySelector('.tua-dock-room-title');
+    const collapseButton = header.querySelector('#tua-collapse');
+    const settingsButton = header.querySelector('#tua-settings-open');
     slot.hidden = !docked;
     panelEl.querySelector('#tua-dock-resize').hidden = !docked;
     if (docked) {
       slot.append(title);
       header.insertBefore(roomBar, header.querySelector('.tua-header-actions'));
+      collapseButton.before(settingsButton);
     } else {
       roomBar.querySelector('.tua-roombar').prepend(title);
       header.after(roomBar);
+      collapseButton.after(settingsButton);
     }
     panelEl.classList.toggle('tua-docked', Boolean(docked));
   }
@@ -6621,7 +6625,7 @@ function renderSettings() {
         </div>
       </div>
       <div class="tua-global-profile-box">
-        <div class="tua-global-profile-title">${uiHtml('settings.profile')}</div>
+        <label class="tua-global-profile-title" for="tua-setting-profile">${uiHtml('settings.profile')}</label>
         <div class="tua-profile-row">
           <select id="tua-setting-profile" class="text_pole"></select>
         </div>
@@ -6850,7 +6854,8 @@ function isPanelViewportConstrained() {
 
 function getDockHeightLimits(hostHeight, composerHeight) {
   const available = Math.max(1, Math.floor(hostHeight - composerHeight));
-  const room = Math.min(96, Math.floor(available * 0.32));
+  // Give both input rows space before reserving extra RP history on a soft keyboard.
+  const room = Math.min(96, Math.floor(available * 0.32), Math.max(0, available - 90));
   const max = available - room;
   return { min: Math.min(128, max), max, room, preferred: Math.round(available * 0.38) };
 }
@@ -6874,9 +6879,10 @@ function setDockHeight(height, limits) {
 function applyDockGeometry() {
   if (!dockHost) return;
   const viewport = window.visualViewport;
+  const keyboardVisible = viewport && viewport.height + 2 < window.innerHeight;
   const style = dockHost.style;
   // On a soft keyboard the visual viewport may shrink before ST's layout viewport.
-  if (viewport && viewport.height + 2 < window.innerHeight) {
+  if (keyboardVisible) {
     const visibleHeight = Math.max(1, Math.floor(viewport.offsetTop + viewport.height - dockHost.getBoundingClientRect().top));
     const cap = `${visibleHeight}px`;
     if (style.getPropertyValue('--tua-dock-viewport') !== cap) style.setProperty('--tua-dock-viewport', cap);
@@ -6885,6 +6891,7 @@ function applyDockGeometry() {
   }
   if (dockResize) return;
   const limits = measureDockHeightLimits();
+  dockHost.classList.toggle('tua-dock-rp-tight', Boolean(keyboardVisible && limits.room < 24));
   const roomMinimum = `${limits.room}px`;
   if (style.getPropertyValue('--tua-dock-rp-min') !== roomMinimum) style.setProperty('--tua-dock-rp-min', roomMinimum);
   const settings = getSettings();
@@ -7457,12 +7464,15 @@ function openContextMenuForMessage(id, x, y) {
 
 function showContextMenuAt(menu, x, y) {
   if (!menu) return;
+  const viewport = dockHost ? getViewportBounds() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  menu.style.maxHeight = dockHost ? `${Math.max(1, viewport.height - 8)}px` : '';
+  menu.style.overflowY = dockHost ? 'auto' : '';
   menu.style.left = '0px';
   menu.style.top = '0px';
   menu.classList.add('open');
   const rect = menu.getBoundingClientRect();
-  const left = Math.max(0, Math.min(Number(x) || 0, window.innerWidth - rect.width - 4));
-  const top = Math.max(0, Math.min(Number(y) || 0, window.innerHeight - rect.height - 4));
+  const left = Math.max(viewport.left, Math.min(Number(x) || 0, viewport.left + viewport.width - rect.width - 4));
+  const top = Math.max(viewport.top, Math.min(Number(y) || 0, viewport.top + viewport.height - rect.height - 4));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }

@@ -1,8 +1,8 @@
 {
   "konggomul.dock.position": "显示位置",
   "konggomul.dock.floating": "浮动",
-  "konggomul.dock.above": "停靠 — RP 输入框上方",
-  "konggomul.dock.below": "停靠 — RP 输入框下方",
+  "konggomul.dock.above": "输入框上方",
+  "konggomul.dock.below": "输入框下方",
   "konggomul.dock.resize": "调整停靠区域高度",
   "konggomul.app.title": "豆粉聊天",
   "konggomul.app.short": "豆粉聊",
