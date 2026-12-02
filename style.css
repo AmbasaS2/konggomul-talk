@@ -4771,8 +4771,15 @@ body.tua-panel-resizing-body {
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box !important;
+  border: 1px solid var(--tua-line) !important;
+  background: var(--tua-button-bg) !important;
   font-size: 12px !important;
   line-height: 1;
+}
+
+#tua-panel.tua-docked .tua-header #tua-home-new:is(:hover, :focus-visible) {
+  background: var(--tua-button-hover) !important;
 }
 
 #tua-panel.tua-docked .tua-header #tua-home-new .tua-home-new-label,

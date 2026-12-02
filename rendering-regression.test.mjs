@@ -432,6 +432,27 @@ const fixture = function () {
       eq(view.getComputedStyle(child.getElementById('tua-title-text')).display,'none','no dock app title');
       eq(view.getComputedStyle(child.querySelector('.tua-title')).fontWeight,'400','dock title typography is regular');
       eq(view.getComputedStyle(child.getElementById('tua-home-new')).fontWeight,'400','dock plus button is regular');
+      const plus = child.getElementById('tua-home-new');
+      const colorProbe = child.createElement('div');
+      colorProbe.style.cssText = 'position:absolute;visibility:hidden;background:var(--tua-button-bg);border:1px solid var(--tua-line)';
+      panel.append(colorProbe);
+      const previousTheme = panel.dataset.tuaTheme;
+      for (const theme of ['konggomul','chocoStrawberry','melonSoda','blackWhite','custom']) {
+        panel.dataset.tuaTheme = theme;
+        const actual = view.getComputedStyle(plus);
+        const expected = view.getComputedStyle(colorProbe);
+        eq(actual.backgroundColor,expected.backgroundColor,theme+' plus uses the existing themed fill');
+        eq(actual.borderTopColor,expected.borderTopColor,theme+' plus uses the existing themed border');
+        eq(actual.borderTopWidth,'1px',theme+' plus has a thin border');
+        check(plus.getBoundingClientRect().width<=24 && plus.getBoundingClientRect().height<=24,theme+' plus stays compact');
+        for (const id of ['tua-settings-open','tua-collapse','tua-close']) {
+          const control = view.getComputedStyle(child.getElementById(id));
+          eq(control.borderTopWidth,'0px',theme+' other header controls stay borderless');
+          eq(control.backgroundColor,'rgba(0, 0, 0, 0)',theme+' other header controls stay transparent');
+        }
+      }
+      panel.dataset.tuaTheme = previousTheme;
+      colorProbe.remove();
       eq(child.getElementById('tua-home-search').getBoundingClientRect().width,0,'search hidden until room menu opens');
       for(const selector of ['#tua-home-new','#tua-dock-menu','#tua-settings-open','#tua-collapse','#tua-close']){
         const item=child.querySelector(selector).getBoundingClientRect();
