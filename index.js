@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.11
+ * 🐕 콩고물 톡 v5.6.12
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.11';
+const EXTENSION_VERSION = '5.6.12';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -125,11 +125,14 @@ const UI_ENGLISH = Object.freeze({
   "panel.resize": "Resize panel",
   "panel.reopen": "Expand Konggomul Talk",
   "settings.profile": "Connection profile",
-  "dock.position": "Display position",
+  "dock.position": "Dock position",
+  "dock.mode": "Mode selection",
+  "dock.modeLeft": "Docked mode (icon left)",
+  "dock.modeRight": "Docked mode (icon right)",
   "dock.restoreSide": "Minimized icon position",
   "dock.left": "Left",
   "dock.right": "Right",
-  "dock.floating": "Floating",
+  "dock.floating": "Floating mode",
   "dock.above": "Above input",
   "dock.below": "Below input",
   "dock.resize": "Adjust docked panel height",
@@ -522,6 +525,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   panelLeft: null,
   panelTop: null,
   displayPosition: 'floating',
+  dockLastPosition: 'above',
   dockRestoreSide: 'left',
   dockHeights: {},
   dockHomeHeights: {},
@@ -768,6 +772,7 @@ function getGroupReferenceOptions(room) {
 function normalizeSettingsInPlace(s) {
   if (!s || typeof s !== 'object') return s;
   s.displayPosition = normalizeDisplayPosition(s.displayPosition);
+  s.dockLastPosition = s.displayPosition !== 'floating' ? s.displayPosition : (s.dockLastPosition === 'below' ? 'below' : 'above');
   s.dockRestoreSide = s.dockRestoreSide === 'right' ? 'right' : 'left';
   if (!s.dockHeights || typeof s.dockHeights !== 'object' || Array.isArray(s.dockHeights)) s.dockHeights = {};
   if (!s.dockHomeHeights || typeof s.dockHomeHeights !== 'object' || Array.isArray(s.dockHomeHeights)) s.dockHomeHeights = {};
@@ -6726,21 +6731,21 @@ function renderSettings() {
     <div class="inline-drawer-content" style="display:none;">
       <div class="tua-settings-inner">
       <div class="tua-global-profile-box">
-        <div class="tua-global-profile-title" id="tua-display-position-label">${uiHtml('dock.position')}</div>
+        <div class="tua-global-profile-title" id="tua-display-mode-label">${uiHtml('dock.mode')}</div>
         <div class="tua-profile-row">
-          <select id="tua-display-position" class="text_pole" aria-labelledby="tua-display-position-label">
+          <select id="tua-display-mode" class="text_pole" aria-labelledby="tua-display-mode-label">
             <option value="floating">${uiHtml('dock.floating')}</option>
-            <option value="above">${uiHtml('dock.above')}</option>
-            <option value="below">${uiHtml('dock.below')}</option>
+            <option value="dock-left">${uiHtml('dock.modeLeft')}</option>
+            <option value="dock-right">${uiHtml('dock.modeRight')}</option>
           </select>
         </div>
       </div>
-      <div class="tua-global-profile-box">
-        <div class="tua-global-profile-title" id="tua-dock-restore-side-label">${uiHtml('dock.restoreSide')}</div>
+      <div class="tua-global-profile-box" id="tua-dock-position-row" hidden>
+        <div class="tua-global-profile-title" id="tua-display-position-label">${uiHtml('dock.position')}</div>
         <div class="tua-profile-row">
-          <select id="tua-dock-restore-side" class="text_pole" aria-labelledby="tua-dock-restore-side-label">
-            <option value="left">${uiHtml('dock.left')}</option>
-            <option value="right">${uiHtml('dock.right')}</option>
+          <select id="tua-display-position" class="text_pole" aria-labelledby="tua-display-position-label">
+            <option value="above">${uiHtml('dock.above')}</option>
+            <option value="below">${uiHtml('dock.below')}</option>
           </select>
         </div>
       </div>
@@ -6772,42 +6777,65 @@ function renderSettings() {
   $('#tua-setting-profile').on('pointerdown focus', refreshProfileOptionsOnAccess);
   $('#tua-setting-profile').on('change input', readGlobalSettingsUI);
   $('#tua-display-position').on('change', readDisplayPositionUI);
-  $('#tua-dock-restore-side').on('change', readDockRestoreSideUI);
+  $('#tua-display-mode').on('change', readDockModeUI);
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
   $('#tua-show-debug').on('click', toggleKonggomulDebugDump);
   $('#tua-copy-debug').on('click', copyKonggomulDebugDump);
   $('#tua-clear-debug').on('click', clearKonggomulDebugDump);
 }
 
+function hydrateDockModeUI(settings = getSettings()) {
+  const floating = settings.displayPosition === 'floating';
+  const position = floating ? settings.dockLastPosition : settings.displayPosition;
+  $('#tua-display-mode').val(floating ? 'floating' : (settings.dockRestoreSide === 'right' ? 'dock-right' : 'dock-left'));
+  $('#tua-display-position').val(position === 'below' ? 'below' : 'above');
+  $('#tua-dock-position-row').prop('hidden', floating);
+}
+
 function hydrateGlobalSettingsUI(options = {}) {
-  $('#tua-display-position').val(getSettings().displayPosition);
-  $('#tua-dock-restore-side').val(getSettings().dockRestoreSide);
+  hydrateDockModeUI();
   renderProfileOptions(options);
 }
 
-function readDockRestoreSideUI() {
+function applyDockPreferences(position, side) {
   const settings = getSettings();
-  const side = $('#tua-dock-restore-side').val() === 'right' ? 'right' : 'left';
-  if (settings.dockRestoreSide === side) return;
+  const moved = settings.displayPosition !== position;
+  const sideChanged = settings.dockRestoreSide !== side;
+  if (!moved && !sideChanged) { hydrateDockModeUI(settings); return; }
+  if (moved) rememberDockScroll();
+  if (position !== 'floating') settings.dockLastPosition = position;
+  else if (settings.displayPosition !== 'floating') settings.dockLastPosition = settings.displayPosition;
+  settings.displayPosition = position;
   settings.dockRestoreSide = side;
-  if (panelEl?.classList.contains('tua-docked') && panelEl.classList.contains('tua-collapsed')) {
+  if (moved) {
+    refreshDockPlacement();
+    syncPanelViewportRepairEvents();
+    updatePanelResizeObservation();
+    if (panelEl?.classList.contains('tua-visible')) applyVisualSettings();
+    restoreDockScroll();
+  } else if (panelEl?.classList.contains('tua-docked') && panelEl.classList.contains('tua-collapsed')) {
     refreshDockPlacement();
   }
+  hydrateDockModeUI(settings);
   saveSettings();
+}
+
+function readDockModeUI() {
+  const settings = getSettings();
+  const mode = $('#tua-display-mode').val();
+  if (mode === 'floating') {
+    applyDockPreferences('floating', settings.dockRestoreSide);
+  } else if (mode === 'dock-left' || mode === 'dock-right') {
+    const position = settings.displayPosition === 'floating' ? settings.dockLastPosition : settings.displayPosition;
+    applyDockPreferences(position === 'below' ? 'below' : 'above', mode === 'dock-right' ? 'right' : 'left');
+  }
 }
 
 function readDisplayPositionUI() {
   const settings = getSettings();
-  const position = normalizeDisplayPosition($('#tua-display-position').val());
-  if (settings.displayPosition === position) return;
-  rememberDockScroll();
-  settings.displayPosition = position;
-  refreshDockPlacement();
-  syncPanelViewportRepairEvents();
-  updatePanelResizeObservation();
-  if (panelEl?.classList.contains('tua-visible')) applyVisualSettings();
-  restoreDockScroll();
-  saveSettings();
+  if (settings.displayPosition === 'floating') { hydrateDockModeUI(settings); return; }
+  const position = $('#tua-display-position').val();
+  if (position === 'above' || position === 'below') applyDockPreferences(position, settings.dockRestoreSide);
 }
 
 function readGlobalSettingsUI() {
