@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.5
+ * 🐕 콩고물 톡 v5.6.6
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.5';
+const EXTENSION_VERSION = '5.6.6';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -520,6 +520,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   panelTop: null,
   displayPosition: 'floating',
   dockHeights: {},
+  dockHomeHeights: {},
   profileMode: 'current',
   selectedProfile: '',
   cachedProfiles: [],
@@ -764,6 +765,7 @@ function normalizeSettingsInPlace(s) {
   if (!s || typeof s !== 'object') return s;
   s.displayPosition = normalizeDisplayPosition(s.displayPosition);
   if (!s.dockHeights || typeof s.dockHeights !== 'object' || Array.isArray(s.dockHeights)) s.dockHeights = {};
+  if (!s.dockHomeHeights || typeof s.dockHomeHeights !== 'object' || Array.isArray(s.dockHomeHeights)) s.dockHomeHeights = {};
   if (!Array.isArray(s.guestRecentCharacters)) s.guestRecentCharacters = [];
   if (!s.guestVoiceNotes || typeof s.guestVoiceNotes !== 'object' || Array.isArray(s.guestVoiceNotes)) s.guestVoiceNotes = {};
   s.maxTokens = clampInt(s.maxTokens, 100, 8000, DEFAULT_SETTINGS.maxTokens);
@@ -5489,6 +5491,7 @@ function refreshDockPlacement() {
   } else {
     if (panelEl.parentElement !== document.body) document.body.append(panelEl);
     panelEl.style.removeProperty('--tua-dock-height');
+    panelEl.style.removeProperty('--tua-dock-home-height');
     if (docked) ensureDockRestoreButton(icons);
   }
 }
@@ -6913,20 +6916,30 @@ function getDockHeightLimits(hostHeight, composerHeight, mobile) {
   return { min, max, room, preferred };
 }
 
-function measureDockHeightLimits() {
-  const mobile = window.matchMedia('(max-width: 640px), (pointer: coarse)').matches;
-  return getDockHeightLimits(dockHost.clientHeight, document.getElementById('form_sheld')?.offsetHeight || 0, mobile);
+function isDockHomeSizing() {
+  const classes = panelEl?.classList;
+  return Boolean(classes?.contains('tua-home-active') &&
+    !['tua-home-choosing-mode', 'tua-home-settings-open', 'tua-dock-menu-open'].some(name => classes.contains(name)));
 }
 
-function setDockHeight(height, limits) {
+function measureDockHeightLimits(home = false) {
+  const mobile = window.matchMedia('(max-width: 640px), (pointer: coarse)').matches;
+  const limits = getDockHeightLimits(dockHost.clientHeight, document.getElementById('form_sheld')?.offsetHeight || 0, mobile);
+  return home && !limits.overflow ? { ...limits, min: Math.min(limits.min, 80) } : limits;
+}
+
+function setDockHeight(height, limits, home = false) {
   const next = Math.max(limits.min, Math.min(limits.max, Math.round(height)));
   const style = panelEl.style;
+  const key = home ? '--tua-dock-home-height' : '--tua-dock-height';
   const value = `${next}px`;
-  if (style.getPropertyValue('--tua-dock-height') !== value) style.setProperty('--tua-dock-height', value);
-  const grip = panelEl.querySelector('#tua-dock-resize');
-  grip.setAttribute('aria-valuemin', String(limits.min));
-  grip.setAttribute('aria-valuemax', String(limits.max));
-  grip.setAttribute('aria-valuenow', String(next));
+  if (style.getPropertyValue(key) !== value) style.setProperty(key, value);
+  if (!home || isDockHomeSizing()) {
+    const grip = panelEl.querySelector('#tua-dock-resize');
+    grip.setAttribute('aria-valuemin', String(limits.min));
+    grip.setAttribute('aria-valuemax', String(limits.max));
+    grip.setAttribute('aria-valuenow', String(next));
+  }
   return next;
 }
 
@@ -6952,12 +6965,19 @@ function applyDockGeometry() {
   const settings = getSettings();
   const saved = Number(settings.dockHeights[settings.displayPosition]);
   setDockHeight(Number.isFinite(saved) && saved > 0 ? saved : limits.preferred, limits);
+  const homeHeight = Number(settings.dockHomeHeights[settings.displayPosition]);
+  if (Number.isFinite(homeHeight) && homeHeight > 0) {
+    setDockHeight(homeHeight, measureDockHeightLimits(true), true);
+  } else {
+    panelEl.style.removeProperty('--tua-dock-home-height');
+  }
 }
 
-function saveDockHeight(height) {
+function saveDockHeight(height, home = false) {
   const settings = getSettings();
-  if (settings.dockHeights[settings.displayPosition] === height) return;
-  settings.dockHeights[settings.displayPosition] = height;
+  const heights = home ? settings.dockHomeHeights : settings.dockHeights;
+  if (heights[settings.displayPosition] === height) return;
+  heights[settings.displayPosition] = height;
   saveSettings();
 }
 
@@ -6967,57 +6987,65 @@ function stopDockResize() {
   dockResize = null;
   controller.abort();
   if (frame !== null) cancelAnimationFrame(frame);
-  if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+  try { if (grip.hasPointerCapture?.(pointerId)) grip.releasePointerCapture(pointerId); } catch { /* already released */ }
   panelEl?.classList.remove('tua-dock-resizing');
 }
 
 function startDockResize(event) {
   if (!dockHost || dockResize || (event.button !== 0 && event.pointerType !== 'touch')) return;
   if (event.target?.closest?.('button, input, select, textarea, a, [contenteditable]')) return;
-  const limits = measureDockHeightLimits();
+  const home = isDockHomeSizing();
+  const limits = measureDockHeightLimits(home);
   if (limits.min === limits.max) return;
   const grip = event.currentTarget;
-  try { grip.setPointerCapture(event.pointerId); } catch { return; }
+  // Track the gesture on the document even if a browser cannot capture the pointer.
+  try { grip.setPointerCapture?.(event.pointerId); } catch { /* document listeners remain active */ }
   event.preventDefault();
   event.stopPropagation();
   const controller = new AbortController();
   const gesture = { grip, controller, pointerId: event.pointerId, frame: null,
-    limits, startY: event.clientY, height: Number.parseFloat(panelEl.style.getPropertyValue('--tua-dock-height')) || panelEl.offsetHeight, delta: 0 };
+    home, limits, startY: event.clientY, height: panelEl.offsetHeight, delta: 0 };
   dockResize = gesture;
   panelEl.classList.add('tua-dock-resizing');
   const { signal } = controller;
-  grip.addEventListener('pointermove', e => {
+  document.addEventListener('pointermove', e => {
     if (e.pointerId !== gesture.pointerId) return;
     gesture.delta = gesture.startY - e.clientY;
+    if (Math.abs(gesture.delta) < 2 && gesture.frame === null) return;
     if (gesture.frame !== null) return;
     gesture.frame = requestAnimationFrame(() => {
       gesture.frame = null;
-      setDockHeight(gesture.height + gesture.delta, gesture.limits);
+      setDockHeight(gesture.height + gesture.delta, gesture.limits, gesture.home);
     });
   }, { signal });
   const end = e => {
     if (e.pointerId !== gesture.pointerId) return;
     const delta = gesture.startY - e.clientY;
     stopDockResize();
-    if (e.type === 'pointerup' && Math.abs(delta) >= 1) {
-      const next = setDockHeight(gesture.height + delta, measureDockHeightLimits());
-      if (next !== gesture.height) saveDockHeight(next);
+    if (e.type === 'pointerup' && Math.abs(delta) >= 2) {
+      const next = setDockHeight(gesture.height + delta, measureDockHeightLimits(gesture.home), gesture.home);
+      if (next !== gesture.height) saveDockHeight(next, gesture.home);
+      else applyDockGeometry();
     } else applyDockGeometry();
   };
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(type, end, { signal });
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, end, { signal });
+  grip.addEventListener('lostpointercapture', end, { signal });
+  window.addEventListener('blur', () => { stopDockResize(); applyDockGeometry(); }, { signal });
 }
 
 function resizeDockFromKeyboard(event) {
   if (!dockHost || dockResize || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
   event.stopPropagation();
-  const limits = measureDockHeightLimits();
+  const home = isDockHomeSizing();
+  const limits = measureDockHeightLimits(home);
   const step = event.shiftKey ? 32 : 8;
-  const current = Number.parseFloat(panelEl.style.getPropertyValue('--tua-dock-height')) || panelEl.offsetHeight;
+  const current = panelEl.offsetHeight;
   const next = event.key === 'Home' ? limits.min : event.key === 'End' ? limits.max
     : current + (event.key === 'ArrowUp' ? step : -step);
-  const height = setDockHeight(next, limits);
-  if (height !== current) saveDockHeight(height);
+  if (Math.max(limits.min, Math.min(limits.max, next)) === current) return;
+  const height = setDockHeight(next, limits, home);
+  if (height !== current) saveDockHeight(height, home);
 }
 
 function syncPanelViewportRepairEvents() {
