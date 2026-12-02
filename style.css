@@ -4598,6 +4598,7 @@ body.tua-panel-resizing-body {
 }
 
 #tua-panel.tua-docked .tua-header-actions {
+  order: 2;
   gap: 2px !important;
   flex: 0 0 auto;
 }
@@ -4729,14 +4730,11 @@ body.tua-panel-resizing-body {
 #tua-panel.tua-docked #tua-dock-resize:not([hidden]) {
   display: grid;
   place-items: center;
-  position: absolute;
-  z-index: 3;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 60px;
-  height: 5px;
-  border-radius: 0 0 5px 5px;
+  order: 1;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 100%;
+  border-radius: 3px;
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
@@ -4825,7 +4823,7 @@ body.tua-panel-resizing-body {
   font-weight: 400 !important;
   letter-spacing: normal !important;
 }
-#tua-panel.tua-docked #tua-dock-resize { pointer-events: none; }
+#tua-panel.tua-docked #tua-dock-resize { pointer-events: auto; }
 #tua-panel.tua-docked #tua-room-list .tua-home-search-wrap { margin: 3px 0; }
 #tua-panel.tua-docked #tua-room-list #tua-home-search {
   height: 26px;
@@ -4899,7 +4897,7 @@ body.tua-panel-resizing-body {
 
   #tua-panel.tua-docked:not(.tua-collapsed) .tua-header { padding: 1px 5px !important; gap: 3px !important; }
   #tua-panel.tua-docked .tua-input-row { padding: 7px 8px !important; }
-  #tua-panel.tua-docked #tua-dock-resize:not([hidden]) { height: 6px; }
+  #tua-panel.tua-docked #tua-dock-resize:not([hidden]) { height: 100%; }
   #tua-panel.tua-docked #tua-input { font-size: max(16px, var(--tua-font-size)) !important; }
 
   #tua-panel.tua-docked #tua-messages { padding: 9px 10px !important; }
