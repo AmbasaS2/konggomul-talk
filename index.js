@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.7
+ * 🐕 콩고물 톡 v5.6.8
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.7';
+const EXTENSION_VERSION = '5.6.8';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -126,6 +126,9 @@ const UI_ENGLISH = Object.freeze({
   "panel.reopen": "Expand Konggomul Talk",
   "settings.profile": "Connection profile",
   "dock.position": "Display position",
+  "dock.restoreSide": "Minimized icon position",
+  "dock.left": "Left",
+  "dock.right": "Right",
   "dock.floating": "Floating",
   "dock.above": "Above input",
   "dock.below": "Below input",
@@ -519,6 +522,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   panelLeft: null,
   panelTop: null,
   displayPosition: 'floating',
+  dockRestoreSide: 'left',
   dockHeights: {},
   dockHomeHeights: {},
   profileMode: 'current',
@@ -764,6 +768,7 @@ function getGroupReferenceOptions(room) {
 function normalizeSettingsInPlace(s) {
   if (!s || typeof s !== 'object') return s;
   s.displayPosition = normalizeDisplayPosition(s.displayPosition);
+  s.dockRestoreSide = s.dockRestoreSide === 'right' ? 'right' : 'left';
   if (!s.dockHeights || typeof s.dockHeights !== 'object' || Array.isArray(s.dockHeights)) s.dockHeights = {};
   if (!s.dockHomeHeights || typeof s.dockHomeHeights !== 'object' || Array.isArray(s.dockHomeHeights)) s.dockHomeHeights = {};
   if (!Array.isArray(s.guestRecentCharacters)) s.guestRecentCharacters = [];
@@ -5403,10 +5408,11 @@ function removeDockRestoreButton() {
   dockRestoreButton = null;
 }
 
-function findDockRestoreAnchor(form) {
+function findDockRestoreAnchor(form, side = 'left') {
   if (!form) return null;
   const extensions = form.querySelector('#extensionsMenuButton');
   const send = form.querySelector('#send_but');
+  if (side === 'right' && send?.parentElement) return { anchor: send, after: false };
   if (extensions?.getClientRects().length) return { anchor: extensions, after: true };
   if (send?.parentElement) return { anchor: send, after: false };
   if (extensions?.parentElement) return { anchor: extensions, after: true };
@@ -5459,7 +5465,7 @@ function refreshDockPlacement() {
   const host = document.getElementById('sheld');
   const form = document.getElementById('form_sheld');
   const chat = document.getElementById('chat');
-  const restorePlacement = collapsed ? findDockRestoreAnchor(form) : null;
+  const restorePlacement = collapsed ? findDockRestoreAnchor(form, getSettings().dockRestoreSide) : null;
   const docked = visible && position !== 'floating' && host && form?.parentElement === host
     && chat?.parentElement === host && (!collapsed || restorePlacement);
   stopDockResize();
@@ -6702,6 +6708,15 @@ function renderSettings() {
         </div>
       </div>
       <div class="tua-global-profile-box">
+        <div class="tua-global-profile-title" id="tua-dock-restore-side-label">${uiHtml('dock.restoreSide')}</div>
+        <div class="tua-profile-row">
+          <select id="tua-dock-restore-side" class="text_pole" aria-labelledby="tua-dock-restore-side-label">
+            <option value="left">${uiHtml('dock.left')}</option>
+            <option value="right">${uiHtml('dock.right')}</option>
+          </select>
+        </div>
+      </div>
+      <div class="tua-global-profile-box">
         <div class="tua-global-profile-title" id="tua-setting-profile-label">${uiHtml('settings.profile')}</div>
         <div class="tua-profile-row">
           <select id="tua-setting-profile" class="text_pole" aria-labelledby="tua-setting-profile-label"></select>
@@ -6729,6 +6744,7 @@ function renderSettings() {
   $('#tua-setting-profile').on('pointerdown focus', refreshProfileOptionsOnAccess);
   $('#tua-setting-profile').on('change input', readGlobalSettingsUI);
   $('#tua-display-position').on('change', readDisplayPositionUI);
+  $('#tua-dock-restore-side').on('change', readDockRestoreSideUI);
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
   $('#tua-show-debug').on('click', toggleKonggomulDebugDump);
   $('#tua-copy-debug').on('click', copyKonggomulDebugDump);
@@ -6737,7 +6753,19 @@ function renderSettings() {
 
 function hydrateGlobalSettingsUI(options = {}) {
   $('#tua-display-position').val(getSettings().displayPosition);
+  $('#tua-dock-restore-side').val(getSettings().dockRestoreSide);
   renderProfileOptions(options);
+}
+
+function readDockRestoreSideUI() {
+  const settings = getSettings();
+  const side = $('#tua-dock-restore-side').val() === 'right' ? 'right' : 'left';
+  if (settings.dockRestoreSide === side) return;
+  settings.dockRestoreSide = side;
+  if (panelEl?.classList.contains('tua-docked') && panelEl.classList.contains('tua-collapsed')) {
+    refreshDockPlacement();
+  }
+  saveSettings();
 }
 
 function readDisplayPositionUI() {

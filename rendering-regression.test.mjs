@@ -27,7 +27,7 @@ const functions = [
   'renderHome','renderRoomList','toggleRoomList','canRenderPanel','canRenderMessages',
   'setPanelVisible','setPanelCollapsed','renderAll','renderPendingQuote','syncComposerUI','setComposerBusy',
   'normalizeDisplayPosition','rememberDockScroll','restoreDockScroll','clearDockHost','removeDockRestoreButton',
-  'findDockRestoreAnchor','ensureDockRestoreButton','refreshDockPlacement','syncPanelViewportRepairEvents','readDisplayPositionUI','isDockHomeSizing','syncDockHomePopup',
+  'findDockRestoreAnchor','ensureDockRestoreButton','refreshDockPlacement','syncPanelViewportRepairEvents','readDisplayPositionUI','readDockRestoreSideUI','isDockHomeSizing','syncDockHomePopup',
   'bindVariantNavigationHandlers','bindMessagePressHandlers','cancelMessageLongPress',
   'switchAssistantVariant','scrollMessagesToBottom','hasMessageSelection','markCollapsedUnreadReply','clearCollapsedUnreadReply',
   'restoreRoomDraft','clearRoomDraft','autoGrowInput',
@@ -39,7 +39,7 @@ const fixture = function () {
   const $ = window.jQuery;
   const panelEl = document.getElementById('tua-panel');
   const box = document.getElementById('tua-messages');
-  const settings = {collapsed:false,displayPosition:'floating'};
+  const settings = {collapsed:false,displayPosition:'floating',dockRestoreSide:'left'};
   const THEMES = {konggomul:{titleIcon:'🐕'}};
   const getTheme = () => THEMES.konggomul;
   let dockHost = null, dockRestoreButton = null, dockScrollPosition = null;
@@ -116,7 +116,7 @@ const fixture = function () {
   const reset = (n, mode = 'kongtalk') => {
     $(box).empty(); delete box.dataset.renderRoom;
     panelEl.className='tua-visible';
-    settings.collapsed=false; settings.displayPosition='floating'; homeVisible=false; panelRenderPending=true;
+    settings.collapsed=false; settings.displayPosition='floating'; settings.dockRestoreSide='left'; homeVisible=false; panelRenderPending=true;
     homeRenderPending=true; homeRoomEntries=null;
     roomStateCharKey=mode==='groupTalk'?'group':'alice'; activeRoomId='same-id';
     roomState={rooms:[{id:activeRoomId,mode,title:'Room A',messages:Array.from({length:n},(_,i)=>({
@@ -345,6 +345,12 @@ const fixture = function () {
     eq(restore.parentElement.id,'leftSendForm','native restore icon');
     eq(restore.previousElementSibling.id,'extensionsMenuButton','restore follows the extension menu');
     eq(restore.style.order,getComputedStyle(document.getElementById('extensionsMenuButton')).order,'restore respects extension menu flex order');
+    $('#tua-dock-restore-side').val('right'); readDockRestoreSideUI();
+    eq(document.getElementById('tua-dock-restore').nextElementSibling.id,'send_but','right preference takes effect while minimized');
+    eq(settings.dockRestoreSide,'right','right preference is stored');
+    eq(document.querySelectorAll('#tua-dock-restore').length,1,'side change creates no duplicate button');
+    $('#tua-dock-restore-side').val('left'); readDockRestoreSideUI();
+    eq(document.getElementById('tua-dock-restore').previousElementSibling.id,'extensionsMenuButton','left preference restores extension-menu placement');
     const extensions=document.getElementById('extensionsMenuButton');
     extensions.style.display='none';
     refreshDockPlacement();
@@ -515,7 +521,7 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
     const script='(function(){\n'+functions+'\n'+body+'\n})();';
     const html='<!doctype html><meta charset="utf-8"><style>#tua-messages{height:140px;overflow:auto}.tua-msg{min-height:30px}</style>'+
       '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"><div id="options_button"></div><div id="extensionsMenuButton" style="order:4"></div></div><textarea id="send_textarea"></textarea><div id="rightSendForm"><div id="send_but" style="order:2"></div></div></div></div>'+
-      '<select id="tua-display-position"><option>floating</option><option>above</option><option>below</option></select>'+
+      '<select id="tua-display-position"><option>floating</option><option>above</option><option>below</option></select><select id="tua-dock-restore-side"><option>left</option><option>right</option></select>'+
       '<div id="tua-panel"><div id="tua-home"><button id="tua-home-new">＋ <span class="tua-home-new-label">New conversation</span></button><div class="tua-home-list-heading">Rooms</div><div class="tua-home-search-wrap"><input id="tua-home-search"><button id="tua-home-search-clear"></button></div><div id="tua-home-list"></div></div>'+
       '<div class="tua-header"><button id="tua-dock-menu" hidden></button><span class="tua-dock-room-title" hidden></span><div class="tua-header-actions"><button id="tua-home-button"></button><button id="tua-collapse"></button><button id="tua-settings-open"></button></div><div id="tua-dock-resize" hidden></div></div>'+
       '<div class="tua-roombar-wrap"><div class="tua-roombar"><button id="tua-active-room-title"></button><div class="tua-room-actions"><button id="tua-pin-room"></button></div></div></div>'+
