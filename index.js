@@ -1891,8 +1891,7 @@ function deleteRoom(id) {
   return true;
 }
 
-function toggleActiveRoomPinned() {
-  const room = getActiveRoom();
+function toggleActiveRoomPinned(room = getActiveRoom()) {
   if (!room) return;
   room.pinned = !room.pinned;
   if (transientDefaultRoomId === room.id) transientDefaultRoomId = null;
@@ -4595,7 +4594,10 @@ function markCollapsedUnreadReply() {
 }
 
 function setPanelCollapsed(collapsed) {
-  if (collapsed && panelEl?.classList.contains('tua-docked')) rememberDockScroll();
+  if (collapsed && panelEl?.classList.contains('tua-docked')) {
+    rememberDockScroll();
+    closeRoomList();
+  }
   const s = getSettings();
   s.collapsed = !!collapsed;
   saveSettings();
@@ -5526,6 +5528,7 @@ function refreshDockPlacement() {
       home.prepend(newButton);
       home.querySelector('.tua-home-list-heading').after(search);
       search.querySelector('input').value = '';
+      homeRenderPending = true;
       roomBar.querySelector('.tua-roombar').prepend(title);
       header.after(roomBar);
       collapseButton.after(settingsButton);
@@ -5552,7 +5555,10 @@ function refreshDockPlacement() {
 
 function setPanelVisible(show, { persistPreference = true } = {}) {
   ensurePanel();
-  if (!show && panelEl.classList.contains('tua-docked')) rememberDockScroll();
+  if (!show && panelEl.classList.contains('tua-docked')) {
+    rememberDockScroll();
+    closeRoomList();
+  }
   panelEl.classList.toggle('tua-visible', !!show);
   if (show) {
     bindRuntimeEvents();
@@ -7685,11 +7691,7 @@ function ensureRoomContextMenu() {
     const action = button.dataset.action;
     hideRoomContextMenu();
     if (!room) return;
-    if (action === 'pin' && !generationInFlight) {
-      room.pinned = !room.pinned;
-      saveRooms();
-      renderAll();
-    }
+    if (action === 'pin' && !generationInFlight) toggleActiveRoomPinned(room);
     if (action === 'rename') renameRoomById(roomId);
     if (action === 'change-mode') beginRoomModeChange(roomId);
     if (action === 'delete' && confirm(uiText('dialog.deleteNamedRoom', room.title || uiText('room.name')))) deleteRoom(roomId);

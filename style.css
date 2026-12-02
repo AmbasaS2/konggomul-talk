@@ -4677,7 +4677,7 @@ body.tua-panel-resizing-body {
 
 /* These views use the space under the dock header while retaining the chat's
    own scroll box and draft behind them. */
-#tua-panel.tua-docked .tua-window > :is(#tua-room-list, #tua-mode-picker, #tua-in-panel-settings).open {
+#tua-panel.tua-docked .tua-window > :is(#tua-mode-picker, #tua-in-panel-settings).open {
   position: absolute;
   inset: var(--tua-dock-header-height) 0 0;
   height: auto !important;
@@ -4687,12 +4687,12 @@ body.tua-panel-resizing-body {
   overscroll-behavior: contain;
 }
 
-#tua-panel.tua-docked.tua-fixed-scrollbar .tua-window > :is(#tua-room-list, #tua-mode-picker, #tua-in-panel-settings).open {
+#tua-panel.tua-docked.tua-fixed-scrollbar .tua-window > :is(#tua-mode-picker, #tua-in-panel-settings).open {
   overflow-y: scroll !important;
   scrollbar-gutter: stable !important;
 }
 
-#tua-panel.tua-docked :is(#tua-room-list, #tua-mode-picker, #tua-in-panel-settings).open ~ :is(#tua-messages, #tua-reply-preview, .tua-input-row) {
+#tua-panel.tua-docked :is(#tua-mode-picker, #tua-in-panel-settings).open ~ :is(#tua-messages, #tua-reply-preview, .tua-input-row) {
   visibility: hidden;
 }
 
@@ -4871,8 +4871,8 @@ body.tua-panel-resizing-body {
 
 #tua-panel.tua-docked .tua-home-room-copy b { grid-column: 1 / -1; }
 
-/* A short room list leaves the remaining space to RP. The saved height still
-   caps long lists and is restored for chat, settings and mode selection. */
+/* A short room list leaves the remaining space to RP. Opening inline search
+   freezes the current Home height until the menu closes or the user resizes. */
 #tua-panel.tua-docked.tua-home-active:not(.tua-collapsed) {
   height: var(--tua-dock-home-height, var(--tua-dock-menu-height, auto)) !important;
   max-height: var(--tua-dock-home-height, var(--tua-dock-height, 38%)) !important;
