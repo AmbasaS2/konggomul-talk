@@ -27,7 +27,7 @@ const functions = [
   'renderHome','renderRoomList','toggleRoomList','canRenderPanel','canRenderMessages',
   'setPanelVisible','setPanelCollapsed','renderAll','renderPendingQuote','syncComposerUI','setComposerBusy',
   'normalizeDisplayPosition','rememberDockScroll','restoreDockScroll','clearDockHost','removeDockRestoreButton',
-  'ensureDockRestoreButton','refreshDockPlacement','syncPanelViewportRepairEvents','readDisplayPositionUI',
+  'findDockRestoreAnchor','ensureDockRestoreButton','refreshDockPlacement','syncPanelViewportRepairEvents','readDisplayPositionUI','isDockHomeSizing','syncDockHomePopup',
   'bindVariantNavigationHandlers','bindMessagePressHandlers','cancelMessageLongPress',
   'switchAssistantVariant','scrollMessagesToBottom','hasMessageSelection','markCollapsedUnreadReply','clearCollapsedUnreadReply',
   'restoreRoomDraft','clearRoomDraft','autoGrowInput',
@@ -392,10 +392,10 @@ const fixture = function () {
       child.body.innerHTML = `<div id="tua-panel" class="tua-visible tua-docked tua-home-active"
         data-tua-theme="melonSoda" style="--tua-font-size:12px;--tua-dock-height:245px">
         <div class="tua-window"><div class="tua-header"><div class="tua-titlebox"><div class="tua-title">🍈 <span id="tua-title-text">Kongtalk</span><button id="tua-dock-menu">☰</button><span class="tua-dock-room-title">Room A</span></div></div>
-        <div class="tua-header-actions"><button id="tua-home-new">＋ <span class="tua-home-new-label">New conversation</span></button><button id="tua-settings-open">⚙</button><button id="tua-collapse">−</button><button id="tua-close">×</button></div></div>
+        <div class="tua-header-actions"><button id="tua-home-new">＋ <span class="tua-home-new-label">New conversation</span></button><button id="tua-settings-open">⚙</button><button id="tua-collapse">−</button><button id="tua-close">×</button></div><div id="tua-dock-resize"></div></div>
         <div id="tua-room-list" class="tua-room-list"><div class="tua-home-search-wrap"><input id="tua-home-search" type="search" placeholder="Find rooms"></div></div>
         <div id="tua-home" class="tua-home"><div class="tua-home-list-heading">Rooms</div>
-        <div id="tua-home-list" class="tua-home-list">${cards}</div></div></div></div>
+        <div id="tua-home-list" class="tua-home-list">${cards}</div></div><div id="tua-mode-picker" class="tua-mode-picker">Mode selection</div><div id="tua-in-panel-settings" class="tua-in-panel-settings">Settings</div><div class="tua-input-row"><textarea id="tua-input"></textarea><button id="tua-send">🍈</button></div></div></div>
         <div id="form_sheld"><div id="leftSendForm" style="--iriver-send-control-size:31px">
           <button type="button" id="tua-dock-restore">🍈</button></div></div>
         <div id="tua-settings" class="tua-settings-mini" style="width:420px">
@@ -422,13 +422,29 @@ const fixture = function () {
       }
       eq(view.getComputedStyle(child.querySelector('.tua-home-new-label')).display,'none','no separate new conversation label');
       check(list.firstElementChild.getBoundingClientRect().top-header.getBoundingClientRect().bottom<12,'room list starts directly under header');
+      const grip=child.getElementById('tua-dock-resize').getBoundingClientRect();
+      check(Math.abs(grip.left+grip.width/2-(rect.left+rect.width/2))<1,'drag grip is centered in the header');
       const originalRows=list.innerHTML;
       list.innerHTML=cards.split('</button>')[0]+'</button>';
       check(panel.getBoundingClientRect().height<130,'one-room Home does not occupy the saved conversation height');
+      const compactHeight=panel.getBoundingClientRect().height;
+      const compactTop=header.getBoundingClientRect().top;
+      for(const [flag,id] of [['tua-dock-menu-open','tua-room-list'],['tua-home-settings-open','tua-in-panel-settings'],['tua-home-choosing-mode','tua-mode-picker']]){
+        const popup=child.getElementById(id);
+        panel.classList.add(flag,'tua-dock-popup-above'); popup.classList.add('open');
+        panel.style.setProperty('--tua-dock-popup-max','200px');
+        eq(panel.getBoundingClientRect().height,compactHeight,id+' leaves Home height unchanged');
+        eq(header.getBoundingClientRect().top,compactTop,id+' leaves header position unchanged');
+        check(popup.getBoundingClientRect().height>0,id+' remains accessible');
+        popup.classList.remove('open');panel.classList.remove(flag,'tua-dock-popup-above');
+      }
       panel.style.setProperty('--tua-dock-home-height','180px');
       eq(panel.getBoundingClientRect().height,180,'manual Home height overrides automatic content size');
       panel.classList.remove('tua-home-active');
       eq(panel.getBoundingClientRect().height,245,'manual Home size does not change conversation height');
+      const send=child.getElementById('tua-send');
+      eq(send.getBoundingClientRect().width,26,'dock send button retains original width');
+      eq(send.getBoundingClientRect().height,26,'dock send button retains original height');
       panel.classList.add('tua-home-active');
       eq(panel.getBoundingClientRect().height,180,'manual Home size is retained when returning');
       panel.style.removeProperty('--tua-dock-home-height');
