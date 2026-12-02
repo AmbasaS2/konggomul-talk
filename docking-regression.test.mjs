@@ -131,3 +131,26 @@ test('saving Home size leaves conversation size unchanged in either placement', 
   assert.deepEqual(settings.dockHeights,{above:245,below:285});
   assert.equal(saves,3);
 });
+
+
+test('dock resize can reach the header-only minimum and reopen each view independently', () => {
+  const values = new Map(), classes = new Set();
+  const panel = {
+    style: { getPropertyValue: k => values.get(k), setProperty: (k,v) => values.set(k,v) },
+    classList: { contains: k => classes.has(k), toggle: (k,on) => on ? classes.add(k) : classes.delete(k) },
+    querySelector: () => ({ setAttribute() {} }),
+  };
+  const set = new Function('panelEl', extract('isDockHomeSizing')+'\n'+extract('setDockHeight')+'\nreturn setDockHeight;')(panel);
+  const limits={min:32,max:400};
+  assert.equal(set(2,limits),32);
+  assert.equal(classes.has('tua-dock-chat-bar-only'),true);
+  assert.equal(set(140,limits),140);
+  assert.equal(classes.has('tua-dock-chat-bar-only'),false);
+  classes.add('tua-home-active');
+  assert.equal(set(33,limits,true),32);
+  assert.equal(classes.has('tua-dock-home-bar-only'),true);
+  assert.equal(values.get('--tua-dock-height'),'140px');
+  assert.equal(values.get('--tua-dock-home-height'),'32px');
+  assert.equal(set(120,limits,true),120);
+  assert.equal(classes.has('tua-dock-home-bar-only'),false);
+});

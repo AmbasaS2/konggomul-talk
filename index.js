@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.9
+ * 🐕 콩고물 톡 v5.6.10
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.9';
+const EXTENSION_VERSION = '5.6.10';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -5549,6 +5549,7 @@ function refreshDockPlacement() {
     panelEl.style.removeProperty('--tua-dock-height');
     panelEl.style.removeProperty('--tua-dock-home-height');
     panelEl.style.removeProperty('--tua-dock-menu-height');
+    panelEl.classList.remove('tua-dock-home-bar-only', 'tua-dock-chat-bar-only');
     if (docked) ensureDockRestoreButton(restorePlacement);
   }
 }
@@ -7005,12 +7006,16 @@ function isDockHomeSizing() {
 function measureDockHeightLimits(home = false) {
   const mobile = window.matchMedia('(max-width: 640px), (pointer: coarse)').matches;
   const limits = getDockHeightLimits(dockHost.clientHeight, document.getElementById('form_sheld')?.offsetHeight || 0, mobile);
-  return home && !limits.overflow ? { ...limits, min: Math.min(limits.min, 80) } : limits;
+  // A user can fold either view all the way to its header without minimizing.
+  return { ...limits, min: Math.min(limits.max, mobile ? 32 : 30) };
 }
 
 function setDockHeight(height, limits, home = false) {
-  const next = Math.max(limits.min, Math.min(limits.max, Math.round(height)));
+  const bounded = Math.max(limits.min, Math.min(limits.max, Math.round(height)));
+  const barOnly = limits.min <= 32 && bounded <= limits.min + 4;
+  const next = barOnly ? limits.min : bounded;
   const style = panelEl.style;
+  panelEl.classList.toggle(home ? 'tua-dock-home-bar-only' : 'tua-dock-chat-bar-only', barOnly);
   const key = home ? '--tua-dock-home-height' : '--tua-dock-height';
   const value = `${next}px`;
   if (style.getPropertyValue(key) !== value) style.setProperty(key, value);
@@ -7050,6 +7055,7 @@ function applyDockGeometry() {
     setDockHeight(homeHeight, measureDockHeightLimits(true), true);
   } else {
     panelEl.style.removeProperty('--tua-dock-home-height');
+    panelEl.classList.remove('tua-dock-home-bar-only');
   }
 }
 
