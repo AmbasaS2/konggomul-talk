@@ -94,7 +94,27 @@ Change **Display position** in the extension settings without reloading. The sam
 | Above input | RP messages → Konggomul Talk → RP input |
 | Below input | RP messages → RP input → Konggomul Talk |
 
-In docked mode, the compact header, scrollable conversation and separate Konggomul input occupy part of the RP layout instead of covering it. Home and conversations share one header with the theme icon, room menu, +, settings, minimize and close. The +, settings, minimize and close buttons use the same compact Font Awesome icon size and spacing. Only + has a subtle themed fill and border. The app name and search field are not shown in the header; search and room actions are inside the menu. The current room name appears in a conversation. By default, short Home lists use only the space they need. Drag the header outside its buttons to resize Home or a conversation directly. A manually chosen Home height is saved separately from the conversation height for each dock position. Opening a conversation uses the saved conversation height. The room menu reuses the existing Home list inside the dock; in Home, it toggles inline search. Settings and mode selection scroll within the dock. Drag an empty part of the header up to expand or down to fold the dock to just its header. There is no visible resize handle. A folded dock stays folded until you resize it; minimizing is a separate action. Minimizing returns that space to RP. Choose the small theme icon position in extension settings: after Extensions (left, default) or before Send (right). Click the icon to restore the panel; closing removes the icon as well.
+In docked mode, Konggomul Talk occupies part of the RP layout with its own conversation and input. The compact header keeps the theme icon, room menu, +, settings, minimize and close in one row. Only + has a themed background and border; the four action icons use the same size and spacing. The current room name is shown in a conversation.
+
+<p align="center">
+  <a href="assets/readme/guides/dock-layout-en.webp"><img src="assets/readme/guides/dock-layout-en.webp" alt="Dock above the RP input with Home, and below the input with a conversation" width="640" /></a>
+</p>
+
+The room menu reuses the existing Home list within the dock. On Home, it toggles inline search; in a conversation, it opens the same room list. Right-click or long-press a room for management. Settings and mode selection scroll within the current dock instead of opening above it.
+
+Drag an empty part of the header up to expand or down to fold the dock to just the header. There is no visible handle. Short Home lists initially use only the space they need; manually selected Home and conversation heights are saved separately for each placement. To view content in a folded dock, drag it open.
+
+<p align="center">
+  <a href="assets/readme/guides/dock-compact-en.webp"><img src="assets/readme/guides/dock-compact-en.webp" alt="Header-only dock and minimized icon on the left or right of the RP input" width="390" /></a>
+</p>
+
+Minimizing is separate from folding: it returns the entire dock space to RP and leaves a small theme icon. Choose its position under **Minimized icon position** in the extension settings: **Left** (after Extensions, default) or **Right** (before Send). Click the icon to restore the panel; closing removes it.
+
+<p align="center">
+  <a href="assets/readme/guides/dock-settings-en.webp"><img src="assets/readme/guides/dock-settings-en.webp" alt="Extension settings: display position and minimized icon position" width="390" /></a>
+</p>
+
+*Dock examples: v5.6.11 rendered in a browser test environment with sample data and iRiver host styling. The host theme and device emoji appearance may differ.*
 
 **Panel header**
 
@@ -467,7 +487,27 @@ The panel position and size, theme, character voice note, coworker work note, re
 | 입력창 위 | RP 본문 → 콩고물 톡 → RP 입력창 |
 | 입력창 아래 | RP 본문 → RP 입력창 → 콩고물 톡 |
 
-도킹 상태에서는 얇은 상단바, 독립적으로 스크롤되는 대화와 콩톡 입력창이 RP 화면의 일부 공간을 사용합니다. 홈과 대화방의 상단바에는 테마 이모지·방 메뉴(☰)·새 대화(＋)·설정·최소화·닫기가 한 줄에 모여 있습니다. 새 대화·설정·최소화·닫기는 같은 Font Awesome 아이콘 크기와 간격을 사용하고, 새 대화 버튼만 기존 테마색 배경과 얇은 테두리로 구분합니다. 콩톡 제목과 검색창은 상단바에 표시하지 않습니다. 검색과 방 관리는 메뉴 안에 있으며, 대화방에서는 현재 방 이름을 표시합니다. 기본적으로 홈의 짧은 방 목록은 필요한 높이만 사용합니다. 상단바에서 버튼이 아닌 부분을 잡고 끌면 홈과 대화방의 실제 높이가 바뀝니다. 직접 조절한 홈 높이는 대화방 높이와 별도로 위·아래 배치별로 저장합니다. 대화방은 저장된 대화방 높이를 사용합니다. ☰는 채팅 중 기존 홈 목록을 도킹 안에서 열고, 홈에서는 같은 목록의 검색창만 토글합니다. 설정과 모드 선택도 상단바 아래의 현재 도킹 영역에서 스크롤되며 위로 팝업되지 않습니다. 보이는 손잡이 없이 상단바의 빈 부분을 위로 끌어 펼치고, 아래로 끝까지 끌면 상단바만 남습니다. 다시 위로 끌어 펼칠 수 있으며 최소화 버튼과는 별도입니다. 최소화하면 공간이 RP로 돌아갑니다. 작은 테마 이모지는 확장 설정의 최소화 아이콘 위치에 따라 확장 메뉴 오른쪽(왼쪽, 기본값) 또는 전송 버튼 왼쪽(오른쪽)에 표시됩니다. 이모지를 누르면 펼쳐지고, 닫으면 이모지까지 사라집니다.
+도킹 상태에서는 RP 화면의 일부 공간을 사용하며 콩톡 대화와 입력창은 독립적으로 유지됩니다. 상단바에 테마 이모지·방 메뉴(☰)·새 대화(＋)·설정·최소화·닫기를 한 줄로 표시합니다. 네 기능 버튼은 같은 아이콘 크기와 간격을 사용하며, 새 대화 버튼만 테마 배경과 얇은 테두리로 구분합니다. 대화방에서는 현재 방 이름을 표시합니다.
+
+<p align="center">
+  <a href="assets/readme/guides/dock-layout-ko.webp"><img src="assets/readme/guides/dock-layout-ko.webp" alt="입력창 위 도킹 홈과 입력창 아래 도킹 대화 예시" width="640" /></a>
+</p>
+
+채팅 중 ☰를 누르면 기존 홈 목록이 도킹 안에 표시됩니다. 홈에서는 같은 목록의 검색창만 열고 닫습니다. 방 관리는 우클릭 또는 길게 누르기로 이용합니다. 설정과 모드 선택도 도킹 안에서 스크롤되며 위로 팝업되지 않습니다.
+
+별도의 손잡이 없이 상단바의 빈 부분을 위로 끌면 펼쳐지고 아래로 끝까지 끌면 상단바만 남습니다. 짧은 홈 목록은 처음에 필요한 높이만 사용하며 직접 조절한 홈·대화방 높이는 위·아래 배치별로 따로 저장합니다. 접힌 내용을 보려면 상단바를 끌어 펼칩니다.
+
+<p align="center">
+  <a href="assets/readme/guides/dock-compact-ko.webp"><img src="assets/readme/guides/dock-compact-ko.webp" alt="상단바만 남긴 도킹 및 왼쪽·오른쪽 최소화 이모지" width="390" /></a>
+</p>
+
+최소화는 높이 접기와 별개입니다. 도킹 공간을 RP에 돌려주고 작은 테마 이모지만 남깁니다. 확장 설정의 **최소화 아이콘 위치**에서 **왼쪽**(확장 메뉴 뒤, 기본값) 또는 **오른쪽**(전송 버튼 앞)을 선택합니다. 이모지를 누르면 복원되고 닫으면 이모지도 사라집니다.
+
+<p align="center">
+  <a href="assets/readme/guides/dock-settings-ko.webp"><img src="assets/readme/guides/dock-settings-ko.webp" alt="확장 설정의 표시 위치와 최소화 아이콘 위치" width="390" /></a>
+</p>
+
+*도킹 예시: v5.6.11의 실제 코드와 스타일을 브라우저 테스트 환경에서 예시 데이터 및 아이리버 호스트 스타일로 렌더링했습니다. 기기별 이모지와 호스트 테마의 모양은 다를 수 있습니다.*
 
 **패널 상단**
 
