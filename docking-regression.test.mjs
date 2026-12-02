@@ -46,7 +46,7 @@ test('an immovable keyboard-constrained grip preserves the saved dock height', (
   const saves = [];
   const limits = { min:100, max:100 };
   const { startDockResize, resizeDockFromKeyboard } = new Function('measureDockHeightLimits', 'setDockHeight', 'saveDockHeight',
-    'const dockHost={}, dockResize=null, panelEl={offsetHeight:100,style:{getPropertyValue:()=>"100px"}}; const isDockHomeSizing=()=>false; const syncDockHomePopup=()=>{};\n' +
+    'const dockHost={}, dockResize=null, panelEl={offsetHeight:100,style:{getPropertyValue:()=>"100px"}}; const isDockHomeSizing=()=>false;\n' +
     extract('startDockResize') + '\n' + extract('resizeDockFromKeyboard') +
     '\nreturn {startDockResize, resizeDockFromKeyboard};'
   )(() => limits, value => Math.max(limits.min,Math.min(limits.max,value)), value => saves.push(value));
@@ -112,7 +112,7 @@ test('a dedicated request accepts new turns in the same RP but never a different
 test('resizing compact Home starts from the visible height and saves an independent Home height', () => {
   const saves=[];
   const resize=new Function('measureDockHeightLimits','setDockHeight','saveDockHeight',
-    'const dockHost={}, dockResize=null, panelEl={offsetHeight:84}; const isDockHomeSizing=()=>true; const syncDockHomePopup=()=>{};\n' +
+    'const dockHost={}, dockResize=null, panelEl={offsetHeight:84}; const isDockHomeSizing=()=>true;\n' +
     extract('resizeDockFromKeyboard') + '\nreturn resizeDockFromKeyboard;'
   )(home=>{assert.equal(home,true);return {min:80,max:400};},
     (value,limits,home)=>{assert.equal(home,true);return Math.max(limits.min,Math.min(limits.max,value));},
