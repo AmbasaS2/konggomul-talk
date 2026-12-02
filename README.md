@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.5.14.** Opening Konggomul Talk keeps its default floating window inside the mobile viewport on SillyTavern 1.19.1. Saved window positions are preserved.
+**Current version: 5.6.0.** Open **Extensions settings → Konggomul Talk → Display position** to float the panel or dock it above or below the RP composer. Drag the dock's top edge to resize it. Minimize it to a theme icon beside the RP input. Floating is the default, and floating geometry and each dock height are saved independently.
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.

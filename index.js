@@ -12,7 +12,7 @@ import { countRoomData } from './room-reset.js';
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.5.14';
+const EXTENSION_VERSION = '5.6.0';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -125,6 +125,11 @@ const UI_ENGLISH = Object.freeze({
   "panel.resize": "Resize panel",
   "panel.reopen": "Expand Konggomul Talk",
   "settings.profile": "Connection profile",
+  "dock.position": "Display position",
+  "dock.floating": "Floating",
+  "dock.above": "Docked — above the RP composer",
+  "dock.below": "Docked — below the RP composer",
+  "dock.resize": "Adjust docked panel height",
   "settings.cleanup": "Conversation data cleanup",
   "settings.debug": "Debug logs",
   "settings.copyLog": "Copy logs",
@@ -513,6 +518,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   panelHeight: PANEL_DEFAULT_HEIGHT,
   panelLeft: null,
   panelTop: null,
+  displayPosition: 'floating',
+  dockHeights: {},
   profileMode: 'current',
   selectedProfile: '',
   cachedProfiles: [],
@@ -554,6 +561,10 @@ let composerDraftKey = null;
 let lastRequestPreview = null;
 let dataManageScope = 'character';
 let panelEl = null;
+let dockHost = null;
+let dockRestoreButton = null;
+let dockScrollPosition = null;
+let dockResize = null;
 let panelRenderPending = true;
 let homeRenderPending = true;
 let homeRoomEntries = null;
@@ -568,6 +579,7 @@ const MESSAGE_LONG_PRESS_MS = 850;
 const MESSAGE_LONG_PRESS_MOVE_CANCEL_PX = 12;
 let initialized = false;
 let resizeObserver = null;
+let resizeObservationTarget = null;
 let panelInteractionController = null;
 let collapsedSuppressTimer = null;
 let voiceNoteSaveTimer = null;
@@ -750,6 +762,8 @@ function getGroupReferenceOptions(room) {
 
 function normalizeSettingsInPlace(s) {
   if (!s || typeof s !== 'object') return s;
+  s.displayPosition = normalizeDisplayPosition(s.displayPosition);
+  if (!s.dockHeights || typeof s.dockHeights !== 'object' || Array.isArray(s.dockHeights)) s.dockHeights = {};
   if (!Array.isArray(s.guestRecentCharacters)) s.guestRecentCharacters = [];
   if (!s.guestVoiceNotes || typeof s.guestVoiceNotes !== 'object' || Array.isArray(s.guestVoiceNotes)) s.guestVoiceNotes = {};
   s.maxTokens = clampInt(s.maxTokens, 100, 8000, DEFAULT_SETTINGS.maxTokens);
@@ -3133,7 +3147,8 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
   const s = getSettings();
   const selectedBefore = String(s.selectedProfile || '').trim();
   const assertRequestCurrent = () => {
-    if (generationTask && (generationTask.cancelled || generationTask.controller?.signal?.aborted || !isGenerationStorageContextCurrent(generationTask))) {
+    if (generationTask && (generationTask.cancelled || generationTask.controller?.signal?.aborted
+      || (generationTask.allowRpProgress && !selectedBefore) || !isGenerationStorageContextCurrent(generationTask))) {
       const error = new Error('Konggomul Talk generation was cancelled or its context changed.');
       error.name = 'AbortError';
       throw error;
@@ -3558,7 +3573,7 @@ function ensurePanel() {
     <div class="tua-window">
       <div class="tua-header">
         <div class="tua-titlebox">
-          <div class="tua-title"><span id="tua-title-icon">🐕</span><span id="tua-title-text">${uiHtml('app.short')}</span></div>
+          <div class="tua-title"><span id="tua-title-icon">🐕</span><span id="tua-title-text">${uiHtml('app.short')}</span><span class="tua-dock-room-title" hidden></span></div>
           <div class="tua-subtitle"><span id="tua-char-name">Character</span> · <span id="tua-mode-badge">Mode</span></div>
         </div>
         <div class="tua-header-actions">
@@ -3567,6 +3582,7 @@ function ensurePanel() {
           <button type="button" id="tua-settings-open" title="${uiHtml('panel.settings')}" aria-label="${uiHtml('panel.settings')}"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
           <button type="button" id="tua-close" title="${uiHtml('panel.close')}" aria-label="${uiHtml('panel.close')}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
+        <div id="tua-dock-resize" role="separator" aria-orientation="horizontal" aria-label="${uiHtml('dock.resize')}" tabindex="0" hidden></div>
       </div>
       <div class="tua-roombar-wrap">
         <div class="tua-roombar">
@@ -3865,17 +3881,26 @@ function ensurePanel() {
   panelInteractionController = new AbortController();
   makePanelDraggable();
   makePanelResizable();
+  const grip = panelEl.querySelector('#tua-dock-resize');
+  grip.addEventListener('pointerdown', startDockResize, { signal: panelInteractionController.signal });
+  grip.addEventListener('keydown', resizeDockFromKeyboard, { signal: panelInteractionController.signal });
 }
 
 function updatePanelResizeObservation() {
-  if (!canRenderPanel()) {
-    resizeObserver?.disconnect();
-    return;
-  }
-  if (!resizeObserver && window.ResizeObserver) {
+  const target = canRenderPanel() ? (dockHost ? document.getElementById('form_sheld') : panelEl) : null;
+  if (target === resizeObservationTarget) return;
+  resizeObserver?.disconnect();
+  resizeObservationTarget = target;
+  if (!target || !window.ResizeObserver) return;
+  if (!resizeObserver) {
     resizeObserver = new ResizeObserver(entries => {
       const entry = entries[0];
-      if (!entry || !panelEl?.classList.contains('tua-visible') || panelEl?.classList.contains('tua-collapsed')) return;
+      if (!entry || entry.target !== resizeObservationTarget || !canRenderPanel()) return;
+      if (dockHost) {
+        // Native auto-grow and Quick Reply can resize the RP composer without a viewport event.
+        schedulePanelViewportRepair();
+        return;
+      }
       if (resizingPanel || isPanelSizeInputFocused()) return;
       const s = getSettings();
       const rect = entry.contentRect;
@@ -3891,7 +3916,7 @@ function updatePanelResizeObservation() {
       }
     });
   }
-  resizeObserver?.observe(panelEl);
+  resizeObserver.observe(target);
 }
 
 
@@ -4019,6 +4044,7 @@ function makePanelDraggable() {
   signal.addEventListener('abort', () => gesture?.abort(), { once: true });
 
   const startDrag = (clientX, clientY, pointerId, originalEvent, options = {}) => {
+    if (panelEl.classList.contains('tua-docked')) return;
     if (draggingPanel || resizingPanel || (originalEvent?.button !== undefined && originalEvent.button !== 0)) return;
     if (!options.allowButton && originalEvent?.target?.closest?.('button, select, input, textarea')) return;
     const rect = panelEl.getBoundingClientRect();
@@ -4511,10 +4537,14 @@ function markCollapsedUnreadReply() {
 }
 
 function setPanelCollapsed(collapsed) {
+  if (collapsed && panelEl?.classList.contains('tua-docked')) rememberDockScroll();
   const s = getSettings();
   s.collapsed = !!collapsed;
   saveSettings();
   if (panelEl) panelEl.classList.toggle('tua-collapsed', !!collapsed);
+  refreshDockPlacement();
+  syncPanelViewportRepairEvents();
+  if (!collapsed) restoreDockScroll();
   updatePanelResizeObservation();
   if (!collapsed) clearCollapsedUnreadReply();
   else {
@@ -5290,18 +5320,144 @@ function canRenderMessages() {
   return canRenderPanel() && !homeVisible;
 }
 
+function normalizeDisplayPosition(value) {
+  return value === 'above' || value === 'below' ? value : 'floating';
+}
+
+function rememberDockScroll() {
+  if (!canRenderMessages()) return;
+  const box = panelEl.querySelector('#tua-messages');
+  if (!box?.dataset.renderRoom) return;
+  const boundary = box.getBoundingClientRect().top;
+  // The two widths can wrap rows differently. Preserve the first visible row and its offset.
+  let first = 0;
+  let end = box.children.length;
+  while (first < end) {
+    const middle = (first + end) >>> 1;
+    if (box.children[middle].getBoundingClientRect().bottom <= boundary) first = middle + 1;
+    else end = middle;
+  }
+  const anchor = box.children[first];
+  dockScrollPosition = {
+    room: box.dataset.renderRoom, top: box.scrollTop, anchor,
+    offset: anchor ? anchor.getBoundingClientRect().top - boundary : 0,
+  };
+}
+
+function restoreDockScroll() {
+  if (!dockScrollPosition || !canRenderMessages()) return;
+  const box = panelEl.querySelector('#tua-messages');
+  if (box?.dataset.renderRoom === dockScrollPosition.room &&
+      dockScrollPosition.room === JSON.stringify([roomStateCharKey, getActiveRoom()?.id ?? null])) {
+    const { anchor, offset, top } = dockScrollPosition;
+    box.scrollTop = anchor?.parentElement === box
+      ? box.scrollTop + anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - offset
+      : top;
+  }
+  dockScrollPosition = null;
+}
+
+function clearDockHost() {
+  if (!dockHost) return;
+  dockHost.classList.remove('tua-dock-host');
+  dockHost.style.removeProperty('--tua-dock-viewport');
+  dockHost.style.removeProperty('--tua-dock-rp-min');
+  dockHost = null;
+}
+
+function removeDockRestoreButton() {
+  dockRestoreButton?.remove();
+  dockRestoreButton = null;
+}
+
+function ensureDockRestoreButton(iconArea) {
+  if (dockRestoreButton?.parentElement === iconArea) return;
+  removeDockRestoreButton();
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'tua-dock-restore';
+  button.title = uiText('panel.reopen');
+  button.setAttribute('aria-label', uiText('panel.reopen'));
+  button.textContent = getTheme().titleIcon || THEMES.konggomul.titleIcon;
+  button.addEventListener('click', event => {
+    event.stopPropagation();
+    setPanelCollapsed(false);
+    if (panelRenderPending && canRenderPanel()) renderAll();
+    else applyVisualSettings();
+  });
+  button.addEventListener('keydown', event => {
+    if (event.key === 'Enter') event.stopPropagation();
+  });
+  iconArea.append(button);
+  dockRestoreButton = button;
+}
+
+function refreshDockPlacement() {
+  if (!panelEl) return;
+  const position = getSettings().displayPosition;
+  const visible = panelEl.classList.contains('tua-visible');
+  const collapsed = panelEl.classList.contains('tua-collapsed');
+  const wasDocked = panelEl.classList.contains('tua-docked');
+  if (!wasDocked && (!visible || position === 'floating')) return;
+
+  const host = document.getElementById('sheld');
+  const form = document.getElementById('form_sheld');
+  const chat = document.getElementById('chat');
+  const icons = document.getElementById('leftSendForm');
+  const docked = visible && position !== 'floating' && host && form?.parentElement === host
+    && chat?.parentElement === host && (!collapsed || (icons && form.contains(icons)));
+  stopDockResize();
+  if (!docked || collapsed || dockHost !== host) clearDockHost();
+  if (!docked || !collapsed) removeDockRestoreButton();
+
+  if (Boolean(docked) !== wasDocked) {
+    const header = panelEl.querySelector('.tua-header');
+    const roomBar = panelEl.querySelector('.tua-roombar-wrap');
+    const title = panelEl.querySelector('#tua-active-room-title');
+    const slot = panelEl.querySelector('.tua-dock-room-title');
+    slot.hidden = !docked;
+    panelEl.querySelector('#tua-dock-resize').hidden = !docked;
+    if (docked) {
+      slot.append(title);
+      header.insertBefore(roomBar, header.querySelector('.tua-header-actions'));
+    } else {
+      roomBar.querySelector('.tua-roombar').prepend(title);
+      header.after(roomBar);
+    }
+    panelEl.classList.toggle('tua-docked', Boolean(docked));
+  }
+  panelEl.classList.toggle('tua-dock-above', Boolean(docked && position === 'above'));
+  panelEl.classList.toggle('tua-dock-below', Boolean(docked && position === 'below'));
+
+  if (docked && !collapsed) {
+    if (position === 'above' && panelEl.nextElementSibling !== form) form.before(panelEl);
+    if (position === 'below' && panelEl.previousElementSibling !== form) form.after(panelEl);
+    dockHost = host;
+    host.classList.add('tua-dock-host');
+    applyDockGeometry();
+  } else {
+    if (panelEl.parentElement !== document.body) document.body.append(panelEl);
+    panelEl.style.removeProperty('--tua-dock-height');
+    if (docked) ensureDockRestoreButton(icons);
+  }
+}
+
 function setPanelVisible(show, { persistPreference = true } = {}) {
   ensurePanel();
+  if (!show && panelEl.classList.contains('tua-docked')) rememberDockScroll();
   panelEl.classList.toggle('tua-visible', !!show);
   if (show) {
     bindRuntimeEvents();
-    bindPanelViewportRepairEvents();
     panelEl.classList.toggle('tua-collapsed', !!getSettings().collapsed);
     if (!getSettings().collapsed) clearCollapsedUnreadReply();
+  }
+  refreshDockPlacement();
+  syncPanelViewportRepairEvents();
+  if (show) {
+    restoreDockScroll();
     if (panelRenderPending && canRenderPanel()) renderAll();
     else applyVisualSettings();
   } else {
-    unbindPanelViewportRepairEvents();
     cancelMessageLongPress();
     hideContextMenu();
     hideRoomContextMenu();
@@ -5309,8 +5465,10 @@ function setPanelVisible(show, { persistPreference = true } = {}) {
   updatePanelResizeObservation();
   if (persistPreference) {
     const settings = getSettings();
-    settings.openOnStart = !!show;
-    saveSettings();
+    if (settings.openOnStart !== !!show) {
+      settings.openOnStart = !!show;
+      saveSettings();
+    }
   }
 }
 
@@ -5470,6 +5628,7 @@ async function createRoomWithModeIntro(modeKey) {
   const loadingAt = introAt;
   room.messages.push({ id: loadingId, role: 'assistant', content: '...', at: loadingAt, loading: true });
   room.updatedAt = loadingAt;
+  const allowRpProgress = Boolean(String(getSettings().selectedProfile || '').trim());
   const task = {
     id: ++generationTaskCounter,
     kind: 'room-intro',
@@ -5477,7 +5636,8 @@ async function createRoomWithModeIntro(modeKey) {
     loadingId,
     startedAt: introAt,
     requestCharKey: roomStateCharKey || getCharKey(),
-    rpSignature: getCurrentRpSignature(),
+    rpSignature: getCurrentRpSignature(allowRpProgress),
+    allowRpProgress,
     personaKey: getCurrentGuestPersonaBinding().key,
     persistenceEpoch,
     lifecycleEpoch,
@@ -5580,13 +5740,15 @@ function isGenerationStorageContextCurrent(task) {
     && roomStateCharKey === task.requestCharKey
     && (!task.roomId || activeRoomId === task.roomId)
     && (isSharedRoomStore(task.requestCharKey) || getCharKey() === task.requestCharKey)
-    && (!task.rpSignature || task.rpSignature === getCurrentRpSignature())
+    && (!task.rpSignature || task.rpSignature === getCurrentRpSignature(task.allowRpProgress))
     && (!task.personaKey || task.personaKey === getCurrentGuestPersonaBinding().key);
 }
 
-function getCurrentRpSignature() {
+function getCurrentRpSignature(allowRpProgress = false) {
   const context = ctx();
-  return String(context.characterId ?? '') + '|' + String(context.chatId || context.chatMetadata?.chat_id || '') + '|' + String(context.chat?.length || 0);
+  const thread = JSON.stringify([context.characterId ?? '', context.chatId || context.chatMetadata?.chat_id || '']);
+  // A dedicated profile can finish while the same RP is receiving messages.
+  return allowRpProgress ? thread : thread + '|' + String(context.chat?.length || 0);
 }
 
 function isRoomIntroGenerationCurrent(task) {
@@ -5991,7 +6153,7 @@ async function runGroupGeneration({ text = '', continuation = false }) {
       pendingQuote = null; renderPendingQuote();
     }
     if (retry) text = retry.user.content;
-    if (!panelEl?.classList.contains('tua-visible')) setPanelVisible(true);
+    if (!panelEl?.classList.contains('tua-visible') && getSettings().displayPosition === 'floating') setPanelVisible(true);
     removeStaleLoadingMessages(room);
     task.loadingId = 'msg_loading_group_' + task.id + '_' + Date.now();
     room.messages.push({ id: task.loadingId, role: 'assistant', content: '...', at: Date.now(), loading: true });
@@ -6099,11 +6261,12 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
     return;
   }
   if (!activeRoomId || !getActiveRoom()) createRoom(false, 'kongtalk', true);
-  const startEpoch = lifecycleEpoch, startOwner = roomStateCharKey, startRp = getCurrentRpSignature();
+  const allowRpProgress = Boolean(String(getSettings().selectedProfile || '').trim());
+  const startEpoch = lifecycleEpoch, startOwner = roomStateCharKey, startRp = getCurrentRpSignature(allowRpProgress);
   const startRoomId = activeRoomId, startPersona = getCurrentGuestPersonaBinding().key;
   const destination = await checkGuestPersonaBeforeGeneration();
   if (!destination || !lifecycleEnabled || cleanInProgress || startEpoch !== lifecycleEpoch
-    || startOwner !== roomStateCharKey || (destination.id || startRoomId) !== activeRoomId || startRp !== getCurrentRpSignature()
+    || startOwner !== roomStateCharKey || (destination.id || startRoomId) !== activeRoomId || startRp !== getCurrentRpSignature(allowRpProgress)
     || startPersona !== getCurrentGuestPersonaBinding().key || generationInFlight) return;
   const initialRoom = getActiveRoom();
   if (getRoomMode(initialRoom) === 'guestOoc' && !getGuestCharacter(initialRoom)) {
@@ -6122,7 +6285,8 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
     loadingId: '',
     startedAt: Date.now(),
     requestCharKey: roomStateCharKey || getCharKey(),
-    rpSignature: getCurrentRpSignature(),
+    rpSignature: startRp,
+    allowRpProgress,
     personaKey: startPersona,
     persistenceEpoch,
     lifecycleEpoch,
@@ -6146,7 +6310,7 @@ async function runAssistantGeneration({ text = '', continuation = false }) {
       renderPendingQuote();
     }
     if (task.cancelled || !isGenerationStorageContextCurrent(task) || activeGenerationTask?.id !== task.id) return;
-    if (!panelEl?.classList.contains('tua-visible')) setPanelVisible(true);
+    if (!panelEl?.classList.contains('tua-visible') && getSettings().displayPosition === 'floating') setPanelVisible(true);
 
     const room = (roomState.rooms || []).find(item => item.id === task.roomId);
     if (!room) return;
@@ -6291,9 +6455,10 @@ async function runRegenerateAssistantMessage(messageId) {
   }
   if (generationInFlight) return;
   const priorRoomId = getActiveRoom()?.id, startEpoch = lifecycleEpoch, startOwner = roomStateCharKey;
-  const startRp = getCurrentRpSignature(), startPersona = getCurrentGuestPersonaBinding().key;
+  const allowRpProgress = Boolean(String(getSettings().selectedProfile || '').trim());
+  const startRp = getCurrentRpSignature(allowRpProgress), startPersona = getCurrentGuestPersonaBinding().key;
   if (!(await checkGuestPersonaBeforeGeneration()) || priorRoomId !== getActiveRoom()?.id || startEpoch !== lifecycleEpoch
-    || startOwner !== roomStateCharKey || startRp !== getCurrentRpSignature() || startPersona !== getCurrentGuestPersonaBinding().key
+    || startOwner !== roomStateCharKey || startRp !== getCurrentRpSignature(allowRpProgress) || startPersona !== getCurrentGuestPersonaBinding().key
     || !lifecycleEnabled || cleanInProgress || generationInFlight) return;
 
   const room = getActiveRoom();
@@ -6316,7 +6481,8 @@ async function runRegenerateAssistantMessage(messageId) {
     loadingId: '',
     startedAt: Date.now(),
     requestCharKey: roomStateCharKey || currentCharKey,
-    rpSignature: getCurrentRpSignature(),
+    rpSignature: startRp,
+    allowRpProgress,
     personaKey: startPersona,
     persistenceEpoch,
     lifecycleEpoch,
@@ -6402,7 +6568,10 @@ async function runRegenerateAssistantMessage(messageId) {
 }
 
 function handleComposerKeydown(e) {
-  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.originalEvent?.isComposing
+  if (e.key !== 'Enter') return;
+  // The host also handles Ctrl/Alt+Enter at document level.
+  e.stopPropagation();
+  if (e.shiftKey || e.isComposing || e.originalEvent?.isComposing
     || e.which === 229 || e.keyCode === 229 || e.originalEvent?.keyCode === 229
     || getSettings().sendOnEnter === false) return;
   e.preventDefault();
@@ -6442,6 +6611,16 @@ function renderSettings() {
     <div class="inline-drawer-content" style="display:none;">
       <div class="tua-settings-inner">
       <div class="tua-global-profile-box">
+        <label class="tua-global-profile-title" for="tua-display-position">${uiHtml('dock.position')}</label>
+        <div class="tua-profile-row">
+          <select id="tua-display-position" class="text_pole">
+            <option value="floating">${uiHtml('dock.floating')}</option>
+            <option value="above">${uiHtml('dock.above')}</option>
+            <option value="below">${uiHtml('dock.below')}</option>
+          </select>
+        </div>
+      </div>
+      <div class="tua-global-profile-box">
         <div class="tua-global-profile-title">${uiHtml('settings.profile')}</div>
         <div class="tua-profile-row">
           <select id="tua-setting-profile" class="text_pole"></select>
@@ -6468,6 +6647,7 @@ function renderSettings() {
   $('#tua-settings > .inline-drawer-header').on('click', refreshProfileOptionsOnAccess);
   $('#tua-setting-profile').on('pointerdown focus', refreshProfileOptionsOnAccess);
   $('#tua-setting-profile').on('change input', readGlobalSettingsUI);
+  $('#tua-display-position').on('change', readDisplayPositionUI);
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
   $('#tua-show-debug').on('click', toggleKonggomulDebugDump);
   $('#tua-copy-debug').on('click', copyKonggomulDebugDump);
@@ -6475,7 +6655,22 @@ function renderSettings() {
 }
 
 function hydrateGlobalSettingsUI(options = {}) {
+  $('#tua-display-position').val(getSettings().displayPosition);
   renderProfileOptions(options);
+}
+
+function readDisplayPositionUI() {
+  const settings = getSettings();
+  const position = normalizeDisplayPosition($('#tua-display-position').val());
+  if (settings.displayPosition === position) return;
+  rememberDockScroll();
+  settings.displayPosition = position;
+  refreshDockPlacement();
+  syncPanelViewportRepairEvents();
+  updatePanelResizeObservation();
+  if (panelEl?.classList.contains('tua-visible')) applyVisualSettings();
+  restoreDockScroll();
+  saveSettings();
 }
 
 function readGlobalSettingsUI() {
@@ -6653,6 +6848,117 @@ function isPanelViewportConstrained() {
   return Math.abs(base.width - safe.width) > 2 || Math.abs(base.height - safe.height) > 2;
 }
 
+function getDockHeightLimits(hostHeight, composerHeight) {
+  const available = Math.max(1, Math.floor(hostHeight - composerHeight));
+  const room = Math.min(96, Math.floor(available * 0.32));
+  const max = available - room;
+  return { min: Math.min(128, max), max, room, preferred: Math.round(available * 0.38) };
+}
+
+function measureDockHeightLimits() {
+  return getDockHeightLimits(dockHost.clientHeight, document.getElementById('form_sheld')?.offsetHeight || 0);
+}
+
+function setDockHeight(height, limits) {
+  const next = Math.max(limits.min, Math.min(limits.max, Math.round(height)));
+  const style = panelEl.style;
+  const value = `${next}px`;
+  if (style.getPropertyValue('--tua-dock-height') !== value) style.setProperty('--tua-dock-height', value);
+  const grip = panelEl.querySelector('#tua-dock-resize');
+  grip.setAttribute('aria-valuemin', String(limits.min));
+  grip.setAttribute('aria-valuemax', String(limits.max));
+  grip.setAttribute('aria-valuenow', String(next));
+  return next;
+}
+
+function applyDockGeometry() {
+  if (!dockHost) return;
+  const viewport = window.visualViewport;
+  const style = dockHost.style;
+  // On a soft keyboard the visual viewport may shrink before ST's layout viewport.
+  if (viewport && viewport.height + 2 < window.innerHeight) {
+    const visibleHeight = Math.max(1, Math.floor(viewport.offsetTop + viewport.height - dockHost.getBoundingClientRect().top));
+    const cap = `${visibleHeight}px`;
+    if (style.getPropertyValue('--tua-dock-viewport') !== cap) style.setProperty('--tua-dock-viewport', cap);
+  } else if (style.getPropertyValue('--tua-dock-viewport')) {
+    style.removeProperty('--tua-dock-viewport');
+  }
+  if (dockResize) return;
+  const limits = measureDockHeightLimits();
+  const roomMinimum = `${limits.room}px`;
+  if (style.getPropertyValue('--tua-dock-rp-min') !== roomMinimum) style.setProperty('--tua-dock-rp-min', roomMinimum);
+  const settings = getSettings();
+  const saved = Number(settings.dockHeights[settings.displayPosition]);
+  setDockHeight(Number.isFinite(saved) && saved > 0 ? saved : limits.preferred, limits);
+}
+
+function saveDockHeight(height) {
+  const settings = getSettings();
+  if (settings.dockHeights[settings.displayPosition] === height) return;
+  settings.dockHeights[settings.displayPosition] = height;
+  saveSettings();
+}
+
+function stopDockResize() {
+  if (!dockResize) return;
+  const { grip, pointerId, controller, frame } = dockResize;
+  dockResize = null;
+  controller.abort();
+  if (frame !== null) cancelAnimationFrame(frame);
+  if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+  panelEl?.classList.remove('tua-dock-resizing');
+}
+
+function startDockResize(event) {
+  if (!dockHost || dockResize || (event.button !== 0 && event.pointerType !== 'touch')) return;
+  const grip = event.currentTarget;
+  try { grip.setPointerCapture(event.pointerId); } catch { return; }
+  event.preventDefault();
+  event.stopPropagation();
+  const controller = new AbortController();
+  const gesture = { grip, controller, pointerId: event.pointerId, frame: null,
+    limits: measureDockHeightLimits(), startY: event.clientY, height: panelEl.offsetHeight, delta: 0 };
+  dockResize = gesture;
+  panelEl.classList.add('tua-dock-resizing');
+  const { signal } = controller;
+  grip.addEventListener('pointermove', e => {
+    if (e.pointerId !== gesture.pointerId) return;
+    gesture.delta = gesture.startY - e.clientY;
+    if (gesture.frame !== null) return;
+    gesture.frame = requestAnimationFrame(() => {
+      gesture.frame = null;
+      setDockHeight(gesture.height + gesture.delta, gesture.limits);
+    });
+  }, { signal });
+  const end = e => {
+    if (e.pointerId !== gesture.pointerId) return;
+    const delta = gesture.startY - e.clientY;
+    stopDockResize();
+    if (e.type === 'pointerup' && Math.abs(delta) >= 1) {
+      saveDockHeight(setDockHeight(gesture.height + delta, measureDockHeightLimits()));
+    } else applyDockGeometry();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(type, end, { signal });
+}
+
+function resizeDockFromKeyboard(event) {
+  if (!dockHost || dockResize || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const limits = measureDockHeightLimits();
+  const step = event.shiftKey ? 32 : 8;
+  const next = event.key === 'Home' ? limits.min : event.key === 'End' ? limits.max
+    : panelEl.offsetHeight + (event.key === 'ArrowUp' ? step : -step);
+  saveDockHeight(setDockHeight(next, limits));
+}
+
+function syncPanelViewportRepairEvents() {
+  if (panelEl?.classList.contains('tua-visible') &&
+      !(panelEl.classList.contains('tua-docked') && panelEl.classList.contains('tua-collapsed'))) {
+    bindPanelViewportRepairEvents();
+  } else unbindPanelViewportRepairEvents();
+}
+
 function schedulePanelViewportRepair() {
   // A closed panel is sized/positioned when it is next shown. Keep the
   // minimized floating button clamped, but don't repaint themes on resize.
@@ -6660,8 +6966,11 @@ function schedulePanelViewportRepair() {
   panelViewportRepairRaf = requestAnimationFrame(() => {
     panelViewportRepairRaf = null;
     if (!panelEl?.classList.contains('tua-visible')) return;
-    applyViewportPanelSize();
-    applyPanelPosition();
+    if (panelEl.classList.contains('tua-docked')) applyDockGeometry();
+    else {
+      applyViewportPanelSize();
+      applyPanelPosition();
+    }
   });
 }
 
@@ -6733,7 +7042,7 @@ function applyThemeUI() {
     panelEl.setAttribute('data-tua-theme', themeKey);
     panelEl.style.setProperty('--tua-current-intro-icon', JSON.stringify(theme.introIcon || ''));
     $('#tua-title-icon').text(theme.titleIcon).toggle(!!theme.titleIcon);
-    $('#tua-title-text').text(simple ? '' : uiText('app.short'));
+    $('#tua-title-text').text(simple && !panelEl.classList.contains('tua-docked') ? '' : uiText('app.short'));
     $('#tua-settings-icon').text(theme.titleIcon).toggle(!!theme.titleIcon);
     $('#tua-settings-title-text').text(uiText(simple ? 'app.settingsShort' : 'app.settings'));
     // Keep functional Font Awesome icons through theme changes.
@@ -6741,6 +7050,7 @@ function applyThemeUI() {
     refreshSendButtonState();
     $('#tua-collapsed-button .tua-collapsed-emoji').text(theme.titleIcon).toggle(!!theme.titleIcon);
   }
+  if (dockRestoreButton) dockRestoreButton.textContent = theme.titleIcon || THEMES.konggomul.titleIcon;
   const entryIcon = document.querySelector('#tua-extension-menu-entry .tua-extension-menu-icon');
   if (entryIcon) {
     if (entryIcon.textContent !== theme.menuIcon) entryIcon.textContent = theme.menuIcon;
@@ -6765,14 +7075,15 @@ function applyVisualSettings() {
   const s = getSettings();
   document.documentElement.style.setProperty('--tua-font-size', `${s.fontSize}px`);
   document.documentElement.style.setProperty('--tua-speaker-avatar-size', `${s.speakerAvatarSize}px`);
-  applyViewportPanelSize();
+  const docked = panelEl?.classList.contains('tua-docked');
+  if (!docked) applyViewportPanelSize();
   if (panelEl) {
     panelEl.classList.toggle('tua-collapsed', !!s.collapsed);
     panelEl.classList.toggle('tua-fixed-scrollbar', s.fixedScrollbar !== false);
   }
   applyRoomActionsCollapseState();
   applyThemeUI();
-  applyPanelPosition();
+  if (!docked) applyPanelPosition();
 }
 
 function setStatus(_text) { /* v4.5.0: keep settings panel quiet; no visible action status text. */ }
@@ -7411,6 +7722,10 @@ function cleanupRuntimeState() {
   runtimeActive = false;
   unbindRuntimeEvents();
   unbindPanelViewportRepairEvents();
+  stopDockResize();
+  clearDockHost();
+  removeDockRestoreButton();
+  dockScrollPosition = null;
   document.getElementById('tua-extension-menu-entry')?.remove();
   clearTimeout(longPressTimer);
   longPressTimer = null;
@@ -7456,6 +7771,7 @@ function cleanupRuntimeState() {
   collapsedSuppressTimer = null;
   resizeObserver?.disconnect();
   resizeObserver = null;
+  resizeObservationTarget = null;
   if (panelEl) $(panelEl).remove();
   panelEl = null;
   $('#tua-settings').remove();
@@ -7498,7 +7814,7 @@ async function init() {
     if (!loaded || !lifecycleEnabled || cleanInProgress || runEpoch !== lifecycleEpoch) return false;
     const startupSettings = getSettings();
     if (startupSettings.enabled && startupSettings.openOnStart) {
-      startupSettings.collapsed = true;
+      if (startupSettings.displayPosition === 'floating') startupSettings.collapsed = true;
       setPanelVisible(true, { persistPreference: false });
     }
     initialized = true;

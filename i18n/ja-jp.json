@@ -1,4 +1,9 @@
 {
+  "konggomul.dock.position": "表示位置",
+  "konggomul.dock.floating": "フローティング",
+  "konggomul.dock.above": "ドッキング — RP入力欄の上",
+  "konggomul.dock.below": "ドッキング — RP入力欄の下",
+  "konggomul.dock.resize": "ドッキング領域の高さを調整",
   "konggomul.app.title": "コンゴムルトーク",
   "konggomul.app.short": "コントーク",
   "konggomul.app.settings": "コンゴムルトーク設定",
