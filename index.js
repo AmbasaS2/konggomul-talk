@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.8
+ * 🐕 콩고물 톡 v5.6.9
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.8';
+const EXTENSION_VERSION = '5.6.9';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -1891,8 +1891,7 @@ function deleteRoom(id) {
   return true;
 }
 
-function toggleActiveRoomPinned() {
-  const room = getActiveRoom();
+function toggleActiveRoomPinned(room = getActiveRoom()) {
   if (!room) return;
   room.pinned = !room.pinned;
   if (transientDefaultRoomId === room.id) transientDefaultRoomId = null;
@@ -3583,7 +3582,7 @@ function ensurePanel() {
     <div class="tua-window">
       <div class="tua-header">
         <div class="tua-titlebox">
-          <div class="tua-title"><span id="tua-title-icon">🐕</span><span id="tua-title-text">${uiHtml('app.short')}</span><button type="button" id="tua-dock-menu" title="${uiHtml('panel.openRooms')}" aria-label="${uiHtml('panel.openRooms')}" aria-controls="tua-room-list" aria-expanded="false" hidden><i class="fa-solid fa-bars" aria-hidden="true"></i></button><span class="tua-dock-room-title" hidden></span></div>
+          <div class="tua-title"><span id="tua-title-icon">🐕</span><span id="tua-title-text">${uiHtml('app.short')}</span><button type="button" id="tua-dock-menu" title="${uiHtml('panel.openRooms')}" aria-label="${uiHtml('panel.openRooms')}" aria-controls="tua-home" aria-expanded="false" hidden><i class="fa-solid fa-bars" aria-hidden="true"></i></button><span class="tua-dock-room-title" hidden></span></div>
           <div class="tua-subtitle"><span id="tua-char-name">Character</span> · <span id="tua-mode-badge">Mode</span></div>
         </div>
         <div class="tua-header-actions">
@@ -3765,7 +3764,7 @@ function ensurePanel() {
   $('#tua-home-new').on('click', event => {
     event.preventDefault();
     hideRoomContextMenu(); closeSettingsPanel(); closeRoomList();
-    toggleModePicker(true);
+    toggleModePicker(panelEl.classList.contains('tua-docked') ? !$('#tua-mode-picker').hasClass('open') : true);
   });
   $('#tua-dock-menu').on('click', e => {
     e.preventDefault(); e.stopPropagation();
@@ -3773,8 +3772,7 @@ function ensurePanel() {
     toggleRoomList();
   });
   $('#tua-home-search').on('input search', () => {
-    if (panelEl.classList.contains('tua-docked')) renderRoomList();
-    else renderHome({ reuseEntries: true });
+    renderHome({ reuseEntries: true });
   }).on('keydown', e => {
     if (panelEl.classList.contains('tua-docked') && e.key === 'Enter') {
       e.stopPropagation();
@@ -3784,13 +3782,38 @@ function ensurePanel() {
   $('#tua-home-search-clear').on('click', event => {
     event.preventDefault();
     $('#tua-home-search').val('');
-    if (panelEl.classList.contains('tua-docked')) renderRoomList();
-    else renderHome({ reuseEntries: true });
+    renderHome({ reuseEntries: true });
     $('#tua-home-search').trigger('focus');
   });
-  $('#tua-home-list').on('click', 'button[data-owner][data-id]', async function(event) {
+  const homeRoomSelector = 'button[data-owner][data-id]';
+  $('#tua-home-list').on('click', homeRoomSelector, async function(event) {
     event.preventDefault();
-    await openSelectedRoom($(this).attr('data-owner'), $(this).attr('data-id'));
+    if (panelEl.classList.contains('tua-docked') && roomContextSuppressClick) {
+      roomContextSuppressClick = false;
+      return;
+    }
+    const owner = $(this).attr('data-owner'), id = $(this).attr('data-id');
+    if (panelEl.classList.contains('tua-docked') && !homeVisible && owner === roomStateCharKey && id === activeRoomId) {
+      closeRoomList();
+      return;
+    }
+    await openSelectedRoom(owner, id);
+  }).on('contextmenu.tuaRoom', homeRoomSelector, function(e) {
+    if (!panelEl.classList.contains('tua-docked')) return;
+    e.preventDefault();
+    cancelRoomLongPress();
+    void openRoomContextMenuForRoom($(this).attr('data-id'), e.clientX, e.clientY, $(this).attr('data-owner'));
+  }).on('pointerdown.tuaRoom', homeRoomSelector, function(e) {
+    if (!panelEl.classList.contains('tua-docked') || (e.button !== undefined && e.button !== 0) ||
+        (e.pointerType === 'mouse' && e.buttons !== 1)) return;
+    scheduleRoomLongPress($(this).attr('data-id'), e.clientX, e.clientY, $(this).attr('data-owner'));
+  }).on('pointermove.tuaRoom', homeRoomSelector, e => {
+    if (panelEl.classList.contains('tua-docked')) moveRoomLongPress(e.clientX, e.clientY);
+  }).on('pointerup.tuaRoom pointercancel.tuaRoom pointerleave.tuaRoom', homeRoomSelector, () => {
+    if (panelEl.classList.contains('tua-docked')) finishRoomLongPress();
+  });
+  $('#tua-home').on('scroll.tuaRoom', () => {
+    if (panelEl.classList.contains('tua-docked')) cancelRoomLongPress();
   });
   $('#tua-collapse').on('click', (e) => { e.preventDefault(); e.stopPropagation(); setPanelCollapsed(true); });
   $('#tua-collapsed-button').on('click', (e) => { e.preventDefault(); e.stopPropagation(); if (collapsedButtonSuppressClick) { collapsedButtonSuppressClick = false; return; } setPanelCollapsed(false); setPanelVisible(true); });
@@ -3806,7 +3829,6 @@ function ensurePanel() {
     panelEl?.classList.toggle('tua-home-settings-open', homeVisible && open);
     if (open) hydratePanelSettingsUI();
     else if (homeVisible && homeRenderPending) renderHome();
-    syncDockHomePopup();
   });
   $('#tua-active-room-title')
     .on('click', (e) => {
@@ -3817,7 +3839,7 @@ function ensurePanel() {
       closeModePicker();
       toggleRoomList();
       if (e.detail === 0 && panelEl.classList.contains('tua-docked')) {
-        panelEl.querySelector('#tua-room-list.open #tua-home-search')?.focus({ preventScroll: true });
+        panelEl.querySelector('#tua-home-search')?.focus({ preventScroll: true });
       }
     })
     .on('contextmenu', (e) => {
@@ -3833,8 +3855,8 @@ function ensurePanel() {
     .on('pointermove', e => moveRoomLongPress(e.clientX, e.clientY))
     .on('pointerup pointercancel pointerleave', finishRoomLongPress);
   $('#tua-new-room').on('click', (e) => { e.preventDefault(); hideRoomContextMenu(); closeSettingsPanel(); closeRoomList(); toggleModePicker(); });
-  $('#tua-room-list').on('keydown', e => {
-    if (e.key !== 'Escape' || !panelEl.classList.contains('tua-docked')) return;
+  $('#tua-room-list, #tua-home').on('keydown', e => {
+    if (e.key !== 'Escape' || !panelEl.classList.contains('tua-dock-menu-open')) return;
     e.preventDefault();
     e.stopPropagation();
     closeRoomList();
@@ -4177,7 +4199,6 @@ function closeSettingsPanel() {
   $('#tua-in-panel-settings').removeClass('open');
   panelEl?.classList.remove('tua-home-settings-open');
   if (wasOpen && homeVisible && homeRenderPending) renderHome();
-  syncDockHomePopup();
 }
 
 function closeRoomList() {
@@ -4190,7 +4211,6 @@ function closeModePicker() {
   panelEl?.classList.remove('tua-home-choosing-mode');
   modePickerTargetRoomId = null;
   if (wasOpen && homeVisible && homeRenderPending) renderHome();
-  syncDockHomePopup();
 }
 
 function toggleModePicker(force, targetRoomId = null) {
@@ -4202,7 +4222,6 @@ function toggleModePicker(force, targetRoomId = null) {
   picker.toggleClass('open', open);
   panelEl?.classList.toggle('tua-home-choosing-mode', homeVisible && open);
   if (!open && homeVisible && homeRenderPending) renderHome();
-  syncDockHomePopup();
 }
 
 function renderModePicker() {
@@ -4575,7 +4594,10 @@ function markCollapsedUnreadReply() {
 }
 
 function setPanelCollapsed(collapsed) {
-  if (collapsed && panelEl?.classList.contains('tua-docked')) rememberDockScroll();
+  if (collapsed && panelEl?.classList.contains('tua-docked')) {
+    rememberDockScroll();
+    closeRoomList();
+  }
   const s = getSettings();
   s.collapsed = !!collapsed;
   saveSettings();
@@ -5485,25 +5507,28 @@ function refreshDockPlacement() {
     const actions = header.querySelector('.tua-header-actions');
     const menu = header.querySelector('#tua-dock-menu');
     const homeButton = panelEl.querySelector('#tua-home-button');
-    const roomActions = roomBar.querySelector('.tua-room-actions');
     const list = panelEl.querySelector('#tua-room-list');
     menu.hidden = !docked;
     slot.hidden = !docked;
     panelEl.querySelector('#tua-dock-resize').hidden = !docked;
     if (docked) {
+      list.classList.remove('open');
+      title.setAttribute('aria-expanded', 'false');
+      title.setAttribute('aria-controls', 'tua-home');
       slot.append(title);
-      list.prepend(roomBar);
-      roomBar.after(search);
-      roomActions.prepend(homeButton);
       collapseButton.before(settingsButton);
       settingsButton.before(newButton);
-      panelEl.classList.toggle('tua-dock-menu-open', list.classList.contains('open'));
     } else {
       panelEl.classList.remove('tua-dock-menu-open');
+      panelEl.style.removeProperty('--tua-dock-menu-height');
+      menu.setAttribute('aria-expanded', 'false');
+      title.setAttribute('aria-expanded', 'false');
+      title.setAttribute('aria-controls', 'tua-room-list');
       actions.prepend(homeButton);
       home.prepend(newButton);
       home.querySelector('.tua-home-list-heading').after(search);
       search.querySelector('input').value = '';
+      homeRenderPending = true;
       roomBar.querySelector('.tua-roombar').prepend(title);
       header.after(roomBar);
       collapseButton.after(settingsButton);
@@ -5523,15 +5548,17 @@ function refreshDockPlacement() {
     if (panelEl.parentElement !== document.body) document.body.append(panelEl);
     panelEl.style.removeProperty('--tua-dock-height');
     panelEl.style.removeProperty('--tua-dock-home-height');
-    panelEl.style.removeProperty('--tua-dock-popup-max');
-    panelEl.classList.remove('tua-dock-popup-above');
+    panelEl.style.removeProperty('--tua-dock-menu-height');
     if (docked) ensureDockRestoreButton(restorePlacement);
   }
 }
 
 function setPanelVisible(show, { persistPreference = true } = {}) {
   ensurePanel();
-  if (!show && panelEl.classList.contains('tua-docked')) rememberDockScroll();
+  if (!show && panelEl.classList.contains('tua-docked')) {
+    rememberDockScroll();
+    closeRoomList();
+  }
   panelEl.classList.toggle('tua-visible', !!show);
   if (show) {
     bindRuntimeEvents();
@@ -6975,28 +7002,6 @@ function isDockHomeSizing() {
   return Boolean(panelEl?.classList.contains('tua-home-active'));
 }
 
-// Only a transient Home menu may extend over the RP area. It must not
-// reserve more space in the chat column or move the dock header.
-function syncDockHomePopup() {
-  if (!dockHost || !panelEl?.classList.contains('tua-docked')) return;
-  const open = isDockHomeSizing() &&
-    ['tua-home-choosing-mode', 'tua-home-settings-open', 'tua-dock-menu-open'].some(name => panelEl.classList.contains(name));
-  if (!open) {
-    panelEl.classList.remove('tua-dock-popup-above');
-    panelEl.style.removeProperty('--tua-dock-popup-max');
-    return;
-  }
-  const bounds = dockHost.getBoundingClientRect();
-  const rect = panelEl.getBoundingClientRect();
-  const top = Math.max(bounds.top, window.visualViewport?.offsetTop || 0);
-  const availableAbove = Math.max(0, Math.floor(rect.top - top - 4));
-  const inside = Math.max(0, panelEl.clientHeight - (panelEl.querySelector('.tua-header')?.offsetHeight || 30));
-  const above = inside < 180 && availableAbove > Math.max(inside, 80);
-  panelEl.classList.toggle('tua-dock-popup-above', above);
-  if (above) panelEl.style.setProperty('--tua-dock-popup-max', Math.min(360, availableAbove) + 'px');
-  else panelEl.style.removeProperty('--tua-dock-popup-max');
-}
-
 function measureDockHeightLimits(home = false) {
   const mobile = window.matchMedia('(max-width: 640px), (pointer: coarse)').matches;
   const limits = getDockHeightLimits(dockHost.clientHeight, document.getElementById('form_sheld')?.offsetHeight || 0, mobile);
@@ -7046,7 +7051,6 @@ function applyDockGeometry() {
   } else {
     panelEl.style.removeProperty('--tua-dock-home-height');
   }
-  syncDockHomePopup();
 }
 
 function saveDockHeight(height, home = false) {
@@ -7092,7 +7096,6 @@ function startDockResize(event) {
     gesture.frame = requestAnimationFrame(() => {
       gesture.frame = null;
       setDockHeight(gesture.height + gesture.delta, gesture.limits, gesture.home);
-      syncDockHomePopup();
     });
   }, { signal });
   const end = e => {
@@ -7101,7 +7104,7 @@ function startDockResize(event) {
     stopDockResize();
     if (e.type === 'pointerup' && Math.abs(delta) >= 2) {
       const next = setDockHeight(gesture.height + delta, measureDockHeightLimits(gesture.home), gesture.home);
-      if (next !== gesture.height) { saveDockHeight(next, gesture.home); syncDockHomePopup(); }
+      if (next !== gesture.height) saveDockHeight(next, gesture.home);
       else applyDockGeometry();
     } else applyDockGeometry();
   };
@@ -7122,7 +7125,7 @@ function resizeDockFromKeyboard(event) {
     : current + (event.key === 'ArrowUp' ? step : -step);
   if (Math.max(limits.min, Math.min(limits.max, next)) === current) return;
   const height = setDockHeight(next, limits, home);
-  if (height !== current) { saveDockHeight(height, home); syncDockHomePopup(); }
+  if (height !== current) saveDockHeight(height, home);
 }
 
 function syncPanelViewportRepairEvents() {
@@ -7267,7 +7270,7 @@ function renderAll() {
   if (panelRenderPending) return;
   panelEl.classList.toggle('tua-home-active', homeVisible);
   $('#tua-home-button').toggle(!homeVisible);
-  $('#tua-home').attr('aria-hidden', homeVisible ? 'false' : 'true');
+  $('#tua-home').attr('aria-hidden', homeVisible || panelEl.classList.contains('tua-dock-menu-open') ? 'false' : 'true');
   $('#tua-char-name').text(homeVisible ? uiText('home.title') : getRoomMode() === 'groupTalk'
     ? getGroupParticipants().map(item => item.name).join(', ') : getSpeakerName());
   const currentMode = getRoomMode();
@@ -7290,7 +7293,6 @@ function renderAll() {
     syncComposerUI();
   }
   applyVisualSettings();
-  syncDockHomePopup();
 }
 
 
@@ -7340,14 +7342,15 @@ function getHomeParticipants(room) {
 }
 
 function renderHome({ reuseEntries = false } = {}) {
-  if (!homeVisible) return;
+  if (!homeVisible && !panelEl?.classList.contains('tua-dock-menu-open')) return;
   if (!reuseEntries) homeRenderPending = true;
   if (!canRenderPanel()) { panelRenderPending = true; return; }
   if (panelEl.classList.contains('tua-home-choosing-mode') || panelEl.classList.contains('tua-home-settings-open')) return;
   const list = $('#tua-home-list');
   if (!list.length) return;
-  const query = panelEl.classList.contains('tua-docked') ? '' : String($('#tua-home-search').val() || '').trim().toLocaleLowerCase();
-  if (!panelEl.classList.contains('tua-docked')) $('#tua-home-search-clear').toggle(!!query);
+  const query = panelEl.classList.contains('tua-docked') && !panelEl.classList.contains('tua-dock-menu-open')
+    ? '' : String($('#tua-home-search').val() || '').trim().toLocaleLowerCase();
+  $('#tua-home-search-clear').toggle(!!query);
   if (homeRenderPending || !homeRoomEntries) {
     homeRoomEntries = getVisibleRoomEntries().map(entry => {
       const title = getRoomDisplayTitle(entry.room);
@@ -7414,28 +7417,38 @@ async function openSelectedRoom(ownerKey, id) {
 function toggleRoomList(force) {
   const list = $('#tua-room-list');
   if (!list.length) return;
+  if (panelEl.classList.contains('tua-docked')) {
+    const wasOpen = panelEl.classList.contains('tua-dock-menu-open');
+    const open = typeof force === 'boolean' ? force : !wasOpen;
+    if (open === wasOpen) return;
+    if (open && homeVisible) panelEl.style.setProperty('--tua-dock-menu-height', panelEl.offsetHeight + 'px');
+    panelEl.classList.toggle('tua-dock-menu-open', open);
+    $('#tua-active-room-title, #tua-dock-menu').attr('aria-expanded', String(open));
+    $('#tua-home').attr('aria-hidden', homeVisible || open ? 'false' : 'true');
+    if (!open) {
+      panelEl.style.removeProperty('--tua-dock-menu-height');
+      $('#tua-home-search').val('');
+      $('#tua-home-search-clear').hide();
+      cancelRoomLongPress();
+    }
+    if (open || homeVisible) renderHome({ reuseEntries: !open });
+    return;
+  }
   const open = typeof force === 'boolean' ? force : !list.hasClass('open');
   if (!open && !list.hasClass('open')) return;
   list.toggleClass('open', open);
-  const docked = panelEl.classList.contains('tua-docked');
-  panelEl.classList.toggle('tua-dock-menu-open', docked && open);
-  $('#tua-active-room-title, #tua-dock-menu').attr('aria-expanded', String(open));
-  if (docked && !open) {
-    $('#tua-home-search').val('');
-    $('#tua-home-search-clear').hide();
-  }
+  $('#tua-active-room-title').attr('aria-expanded', String(open));
   if (open) renderRoomList();
-  syncDockHomePopup();
 }
 
 function renderRoomList() {
   const list = $('#tua-room-list');
-  const docked = panelEl?.classList.contains('tua-docked');
-  if (!list.length || !(docked ? canRenderPanel() : canRenderMessages()) || !list.hasClass('open')) return;
-  const query = docked ? String($('#tua-home-search').val() || '').trim().toLocaleLowerCase() : '';
-  if (docked) $('#tua-home-search-clear').toggle(!!query);
-  const entries = getVisibleRoomEntries().filter(({ room }) => !query ||
-    [getRoomDisplayTitle(room), getHomeParticipants(room)].join(' ').toLocaleLowerCase().includes(query));
+  if (panelEl?.classList.contains('tua-docked')) {
+    if (panelEl.classList.contains('tua-dock-menu-open')) renderHome();
+    return;
+  }
+  if (!list.length || !canRenderMessages() || !list.hasClass('open')) return;
+  const entries = getVisibleRoomEntries();
   const rows = [];
   for (const { room, ownerKey } of entries) {
     const count = Array.isArray(room.messages) ? room.messages.length : 0;
@@ -7664,6 +7677,7 @@ function ensureRoomContextMenu() {
   roomContextMenuEl = document.createElement('div');
   roomContextMenuEl.id = 'tua-room-context-menu';
   roomContextMenuEl.innerHTML = `
+    <button data-action="pin" hidden></button>
     <button data-action="rename">${uiHtml('room.rename')}</button>
     <button data-action="change-mode">${uiHtml('room.changeMode')}</button>
     <button data-action="delete" class="danger">${uiHtml('room.delete')}</button>`;
@@ -7677,13 +7691,14 @@ function ensureRoomContextMenu() {
     const action = button.dataset.action;
     hideRoomContextMenu();
     if (!room) return;
+    if (action === 'pin' && !generationInFlight) toggleActiveRoomPinned(room);
     if (action === 'rename') renameRoomById(roomId);
     if (action === 'change-mode') beginRoomModeChange(roomId);
     if (action === 'delete' && confirm(uiText('dialog.deleteNamedRoom', room.title || uiText('room.name')))) deleteRoom(roomId);
   };
   roomContextMenuDocumentClickHandler = e => {
     if (!roomContextMenuEl) return;
-    if (!roomContextMenuEl.contains(e.target) && !e.target.closest('.tua-room-item, #tua-active-room-title')) hideRoomContextMenu();
+    if (!roomContextMenuEl.contains(e.target) && !e.target.closest('.tua-room-item, .tua-home-room, #tua-active-room-title')) hideRoomContextMenu();
   };
   roomContextMenuEl.addEventListener('click', roomContextMenuButtonClickHandler);
   return roomContextMenuEl;
@@ -7707,6 +7722,14 @@ async function openRoomContextMenuForRoom(roomId, x, y, ownerKey = roomStateChar
   const menu = ensureRoomContextMenu();
   menu.dataset.roomId = roomId;
   menu.dataset.tuaTheme = getThemeKey();
+  const pinButton = menu.querySelector('[data-action="pin"]');
+  if (pinButton) {
+    const docked = panelEl?.classList.contains('tua-docked');
+    pinButton.hidden = !docked;
+    pinButton.style.display = docked ? '' : 'none';
+    pinButton.textContent = uiText(roomState.rooms.find(item => item.id === roomId)?.pinned ? 'panel.unpinRoom' : 'panel.pinRoom');
+    pinButton.disabled = generationInFlight;
+  }
   const modeButton = menu.querySelector('[data-action="change-mode"]');
   if (modeButton) modeButton.disabled = generationInFlight || ['guestOoc', 'groupTalk'].includes(getRoomMode(roomState.rooms.find(item => item.id === roomId)));
   document.addEventListener('click', roomContextMenuDocumentClickHandler);
