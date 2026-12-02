@@ -31,7 +31,7 @@ const functions = [
   'bindVariantNavigationHandlers','bindMessagePressHandlers','cancelMessageLongPress',
   'switchAssistantVariant','scrollMessagesToBottom','hasMessageSelection','markCollapsedUnreadReply','clearCollapsedUnreadReply',
   'restoreRoomDraft','clearRoomDraft','autoGrowInput',
-  'closeSettingsPanel','closeModePicker','hideContextMenu',
+  'closeSettingsPanel','closeRoomList','closeModePicker','hideContextMenu',
   'getActiveGenerationKeepLoadingId','isGenerationPlaceholderMessage','isOrphanGenerationPlaceholder',
 ].map(extract).join('\n');
 
