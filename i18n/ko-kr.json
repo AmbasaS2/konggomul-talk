@@ -1,4 +1,9 @@
 {
+  "konggomul.dock.position": "표시 위치",
+  "konggomul.dock.floating": "플로팅",
+  "konggomul.dock.above": "도킹 — RP 입력창 위",
+  "konggomul.dock.below": "도킹 — RP 입력창 아래",
+  "konggomul.dock.resize": "도킹 영역 높이 조절",
   "konggomul.app.title": "콩고물 톡",
   "konggomul.app.short": "콩톡",
   "konggomul.app.settings": "콩고물 톡 설정",
