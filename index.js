@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.6
+ * 🐕 콩고물 톡 v5.6.7
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.6';
+const EXTENSION_VERSION = '5.6.7';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -3801,6 +3801,7 @@ function ensurePanel() {
     panelEl?.classList.toggle('tua-home-settings-open', homeVisible && open);
     if (open) hydratePanelSettingsUI();
     else if (homeVisible && homeRenderPending) renderHome();
+    syncDockHomePopup();
   });
   $('#tua-active-room-title')
     .on('click', (e) => {
@@ -4171,6 +4172,7 @@ function closeSettingsPanel() {
   $('#tua-in-panel-settings').removeClass('open');
   panelEl?.classList.remove('tua-home-settings-open');
   if (wasOpen && homeVisible && homeRenderPending) renderHome();
+  syncDockHomePopup();
 }
 
 function closeRoomList() {
@@ -4183,6 +4185,7 @@ function closeModePicker() {
   panelEl?.classList.remove('tua-home-choosing-mode');
   modePickerTargetRoomId = null;
   if (wasOpen && homeVisible && homeRenderPending) renderHome();
+  syncDockHomePopup();
 }
 
 function toggleModePicker(force, targetRoomId = null) {
@@ -4194,6 +4197,7 @@ function toggleModePicker(force, targetRoomId = null) {
   picker.toggleClass('open', open);
   panelEl?.classList.toggle('tua-home-choosing-mode', homeVisible && open);
   if (!open && homeVisible && homeRenderPending) renderHome();
+  syncDockHomePopup();
 }
 
 function renderModePicker() {
@@ -5399,8 +5403,21 @@ function removeDockRestoreButton() {
   dockRestoreButton = null;
 }
 
-function ensureDockRestoreButton(iconArea) {
-  if (dockRestoreButton?.parentElement === iconArea) return;
+function findDockRestoreAnchor(form) {
+  if (!form) return null;
+  const extensions = form.querySelector('#extensionsMenuButton');
+  const send = form.querySelector('#send_but');
+  if (extensions?.getClientRects().length) return { anchor: extensions, after: true };
+  if (send?.parentElement) return { anchor: send, after: false };
+  if (extensions?.parentElement) return { anchor: extensions, after: true };
+  return null;
+}
+
+function ensureDockRestoreButton(placement) {
+  if (!placement) return;
+  const { anchor, after } = placement;
+  if (dockRestoreButton?.parentElement === anchor.parentElement &&
+      (after ? anchor.nextElementSibling : anchor.previousElementSibling) === dockRestoreButton) return;
   removeDockRestoreButton();
   const button = document.createElement('button');
   button.type = 'button';
@@ -5417,9 +5434,17 @@ function ensureDockRestoreButton(iconArea) {
   button.addEventListener('keydown', event => {
     if (event.key === 'Enter') event.stopPropagation();
   });
-  const menu = iconArea.querySelector(':scope > #options_button');
-  if (menu) menu.after(button);
-  else iconArea.append(button);
+  // Match the anchor's flex order; DOM insertion alone is insufficient
+  // because SillyTavern assigns an explicit order to its extension menu.
+  const anchorStyle = getComputedStyle(anchor);
+  button.style.order = anchorStyle.order;
+  if (!after && anchorStyle.position === 'absolute') {
+    button.classList.add('tua-dock-restore-absolute');
+    button.style.setProperty('--tua-dock-send-right', anchorStyle.right === 'auto' ? '0px' : anchorStyle.right);
+    button.style.setProperty('--tua-dock-send-bottom', anchorStyle.bottom === 'auto' ? '0px' : anchorStyle.bottom);
+  }
+  if (after) anchor.after(button);
+  else anchor.before(button);
   dockRestoreButton = button;
 }
 
@@ -5434,9 +5459,9 @@ function refreshDockPlacement() {
   const host = document.getElementById('sheld');
   const form = document.getElementById('form_sheld');
   const chat = document.getElementById('chat');
-  const icons = document.getElementById('leftSendForm');
+  const restorePlacement = collapsed ? findDockRestoreAnchor(form) : null;
   const docked = visible && position !== 'floating' && host && form?.parentElement === host
-    && chat?.parentElement === host && (!collapsed || (icons && form.contains(icons)));
+    && chat?.parentElement === host && (!collapsed || restorePlacement);
   stopDockResize();
   if (!docked || collapsed || dockHost !== host) clearDockHost();
   if (!docked || !collapsed) removeDockRestoreButton();
@@ -5492,7 +5517,9 @@ function refreshDockPlacement() {
     if (panelEl.parentElement !== document.body) document.body.append(panelEl);
     panelEl.style.removeProperty('--tua-dock-height');
     panelEl.style.removeProperty('--tua-dock-home-height');
-    if (docked) ensureDockRestoreButton(icons);
+    panelEl.style.removeProperty('--tua-dock-popup-max');
+    panelEl.classList.remove('tua-dock-popup-above');
+    if (docked) ensureDockRestoreButton(restorePlacement);
   }
 }
 
@@ -6917,9 +6944,29 @@ function getDockHeightLimits(hostHeight, composerHeight, mobile) {
 }
 
 function isDockHomeSizing() {
-  const classes = panelEl?.classList;
-  return Boolean(classes?.contains('tua-home-active') &&
-    !['tua-home-choosing-mode', 'tua-home-settings-open', 'tua-dock-menu-open'].some(name => classes.contains(name)));
+  return Boolean(panelEl?.classList.contains('tua-home-active'));
+}
+
+// Only a transient Home menu may extend over the RP area. It must not
+// reserve more space in the chat column or move the dock header.
+function syncDockHomePopup() {
+  if (!dockHost || !panelEl?.classList.contains('tua-docked')) return;
+  const open = isDockHomeSizing() &&
+    ['tua-home-choosing-mode', 'tua-home-settings-open', 'tua-dock-menu-open'].some(name => panelEl.classList.contains(name));
+  if (!open) {
+    panelEl.classList.remove('tua-dock-popup-above');
+    panelEl.style.removeProperty('--tua-dock-popup-max');
+    return;
+  }
+  const bounds = dockHost.getBoundingClientRect();
+  const rect = panelEl.getBoundingClientRect();
+  const top = Math.max(bounds.top, window.visualViewport?.offsetTop || 0);
+  const availableAbove = Math.max(0, Math.floor(rect.top - top - 4));
+  const inside = Math.max(0, panelEl.clientHeight - (panelEl.querySelector('.tua-header')?.offsetHeight || 30));
+  const above = inside < 180 && availableAbove > Math.max(inside, 80);
+  panelEl.classList.toggle('tua-dock-popup-above', above);
+  if (above) panelEl.style.setProperty('--tua-dock-popup-max', Math.min(360, availableAbove) + 'px');
+  else panelEl.style.removeProperty('--tua-dock-popup-max');
 }
 
 function measureDockHeightLimits(home = false) {
@@ -6971,6 +7018,7 @@ function applyDockGeometry() {
   } else {
     panelEl.style.removeProperty('--tua-dock-home-height');
   }
+  syncDockHomePopup();
 }
 
 function saveDockHeight(height, home = false) {
@@ -7016,6 +7064,7 @@ function startDockResize(event) {
     gesture.frame = requestAnimationFrame(() => {
       gesture.frame = null;
       setDockHeight(gesture.height + gesture.delta, gesture.limits, gesture.home);
+      syncDockHomePopup();
     });
   }, { signal });
   const end = e => {
@@ -7024,7 +7073,7 @@ function startDockResize(event) {
     stopDockResize();
     if (e.type === 'pointerup' && Math.abs(delta) >= 2) {
       const next = setDockHeight(gesture.height + delta, measureDockHeightLimits(gesture.home), gesture.home);
-      if (next !== gesture.height) saveDockHeight(next, gesture.home);
+      if (next !== gesture.height) { saveDockHeight(next, gesture.home); syncDockHomePopup(); }
       else applyDockGeometry();
     } else applyDockGeometry();
   };
@@ -7045,7 +7094,7 @@ function resizeDockFromKeyboard(event) {
     : current + (event.key === 'ArrowUp' ? step : -step);
   if (Math.max(limits.min, Math.min(limits.max, next)) === current) return;
   const height = setDockHeight(next, limits, home);
-  if (height !== current) saveDockHeight(height, home);
+  if (height !== current) { saveDockHeight(height, home); syncDockHomePopup(); }
 }
 
 function syncPanelViewportRepairEvents() {
@@ -7213,6 +7262,7 @@ function renderAll() {
     syncComposerUI();
   }
   applyVisualSettings();
+  syncDockHomePopup();
 }
 
 
@@ -7347,6 +7397,7 @@ function toggleRoomList(force) {
     $('#tua-home-search-clear').hide();
   }
   if (open) renderRoomList();
+  syncDockHomePopup();
 }
 
 function renderRoomList() {

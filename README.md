@@ -13,7 +13,7 @@ The character card, persona, and selected RP context can inform the conversation
 
 ## 📥 Installation and First Steps
 
-**Current version: 5.6.6.** The original floating interface remains the default. To dock Konggomul Talk, choose a display position in the extension settings.
+**Current version: 5.6.7.** The original floating interface remains the default. To dock Konggomul Talk, choose a display position in the extension settings.
 
 1. In SillyTavern, open **Extensions → Install extension** (sometimes under extension management).
 2. Paste `https://github.com/AmbasaS2/konggomul-talk`, install, and reload the page.
@@ -93,7 +93,7 @@ Change **Display position** in the extension settings without reloading. The sam
 | Above input | RP messages → Konggomul Talk → RP input |
 | Below input | RP messages → RP input → Konggomul Talk |
 
-In docked mode, the compact header, scrollable conversation and separate Konggomul input occupy part of the RP layout instead of covering it. Home and conversations share one header with the theme icon, room menu, +, settings, minimize and close. The app name and search field are not shown in the header; search and room actions are inside the menu. The current room name appears in a conversation. By default, short Home lists use only the space they need. Drag the header outside its buttons to resize Home or a conversation directly. A manually chosen Home height is saved separately from the conversation height for each dock position. Opening a conversation or settings/mode picker uses the conversation height. Minimizing returns that space to RP and leaves a small theme icon beside the RP input. Click the icon to restore the panel; closing removes the icon as well.
+In docked mode, the compact header, scrollable conversation and separate Konggomul input occupy part of the RP layout instead of covering it. Home and conversations share one header with the theme icon, room menu, +, settings, minimize and close. The app name and search field are not shown in the header; search and room actions are inside the menu. The current room name appears in a conversation. By default, short Home lists use only the space they need. Drag the header outside its buttons to resize Home or a conversation directly. A manually chosen Home height is saved separately from the conversation height for each dock position. Opening a conversation uses the saved conversation height. Menus, settings and mode selection do not change the current dock height; in a short Home, a temporary menu can open above the dock. Minimizing returns that space to RP and places a small theme icon after the extension menu, or immediately before Send if the extension menu is unavailable. Click the icon to restore the panel; closing removes the icon as well.
 
 **Panel header**
 
@@ -383,7 +383,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 
 ## 📥 설치 및 처음 사용하기
 
-**현재 버전: 5.6.6.** 기존 플로팅 창이 기본값이며, 확장 설정에서 RP 입력창 위나 아래에 콩고물 톡을 배치할 수 있습니다.
+**현재 버전: 5.6.7.** 기존 플로팅 창이 기본값이며, 확장 설정에서 RP 입력창 위나 아래에 콩고물 톡을 배치할 수 있습니다.
 
 **5.5.11 안정성 안내:** 기존의 소유자가 명확한 저장 키는 유지하고, 새 캐릭터의 손실성 아바타 키는 원본 식별자로 분리합니다. 소유자가 불명확한 과거 파일은 합치거나 삭제하지 않습니다. 대화 데이터 정리 → 캐릭터별 초기화 → 내보내기에서 파일을 확인한 뒤 해당 캐릭터에 수동 복원하세요. 지원 브라우저의 동일 출처 탭은 Web Locks로 저장을 직렬화하고 revision과 고유 쓰기 ID를 함께 확인합니다. 서버 파일 API에 기기 간 원자적 조건부 쓰기가 없으므로 서로 다른 기기의 동시 편집·초기화는 피하세요. 메인 API 취소는 화면에서 응답을 폐기하고 기존 요청 종료까지 콩고물톡의 새 요청을 막으며 본채팅을 중단하지 않습니다. 말투 메모는 묶어서 저장하고 입력 종료·방 전환·비활성화 시 마지막 변경을 저장합니다. 저장 실패 시 메모리에 남기고 비활성화할 때 검증된 복구 백업을 시도하나, 서버가 불통이면 새로고침 시 미저장 데이터가 유실될 수 있습니다.
 
@@ -465,7 +465,7 @@ The panel position and size, theme, character voice note, coworker work note, re
 | 입력창 위 | RP 본문 → 콩고물 톡 → RP 입력창 |
 | 입력창 아래 | RP 본문 → RP 입력창 → 콩고물 톡 |
 
-도킹 상태에서는 얇은 상단바, 독립적으로 스크롤되는 대화와 콩톡 입력창이 RP 화면의 일부 공간을 사용합니다. 홈과 대화방의 상단바에는 테마 이모지·방 메뉴(☰)·새 대화(＋)·설정·최소화·닫기가 한 줄에 모여 있습니다. 콩톡 제목과 검색창은 상단바에 표시하지 않습니다. 검색과 방 관리는 메뉴 안에 있으며, 대화방에서는 현재 방 이름을 표시합니다. 기본적으로 홈의 짧은 방 목록은 필요한 높이만 사용합니다. 상단바에서 버튼이 아닌 부분을 잡고 끌면 홈과 대화방의 실제 높이가 바뀝니다. 직접 조절한 홈 높이는 대화방 높이와 별도로 위·아래 배치별로 저장합니다. 대화방이나 설정·모드 선택은 대화방의 저장 높이를 사용합니다. 최소화하면 공간이 RP로 돌아가고 입력바 옆에 작은 테마 이모지만 남습니다. 이모지를 누르면 펼쳐지고, 닫으면 이모지까지 사라집니다.
+도킹 상태에서는 얇은 상단바, 독립적으로 스크롤되는 대화와 콩톡 입력창이 RP 화면의 일부 공간을 사용합니다. 홈과 대화방의 상단바에는 테마 이모지·방 메뉴(☰)·새 대화(＋)·설정·최소화·닫기가 한 줄에 모여 있습니다. 콩톡 제목과 검색창은 상단바에 표시하지 않습니다. 검색과 방 관리는 메뉴 안에 있으며, 대화방에서는 현재 방 이름을 표시합니다. 기본적으로 홈의 짧은 방 목록은 필요한 높이만 사용합니다. 상단바에서 버튼이 아닌 부분을 잡고 끌면 홈과 대화방의 실제 높이가 바뀝니다. 직접 조절한 홈 높이는 대화방 높이와 별도로 위·아래 배치별로 저장합니다. 대화방은 저장된 대화방 높이를 사용합니다. 메뉴·설정·모드 선택을 열어도 도킹 높이는 바뀌지 않으며, 홈이 작으면 임시 메뉴가 도킹 위로 펼쳐질 수 있습니다. 최소화하면 공간이 RP로 돌아가고 확장 메뉴 바로 오른쪽(사용할 수 없으면 전송 버튼 바로 왼쪽)에 작은 테마 이모지만 남습니다. 이모지를 누르면 펼쳐지고, 닫으면 이모지까지 사라집니다.
 
 **패널 상단**
 

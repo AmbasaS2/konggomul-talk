@@ -4555,9 +4555,16 @@ body.tua-panel-resizing-body {
   user-select: none;
 }
 
+#tua-panel.tua-docked:not(.tua-collapsed) .tua-header {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: stretch;
+}
 #tua-panel.tua-docked .tua-titlebox {
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
-  flex: 1 1 0;
 }
 
 #tua-panel.tua-docked .tua-title {
@@ -4598,7 +4605,9 @@ body.tua-panel-resizing-body {
 }
 
 #tua-panel.tua-docked .tua-header-actions {
-  order: 2;
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
   gap: 2px !important;
   flex: 0 0 auto;
 }
@@ -4668,23 +4677,23 @@ body.tua-panel-resizing-body {
 }
 
 #tua-panel.tua-docked .tua-input-row {
-  padding: 8px 10px !important;
-  gap: 7px !important;
+  padding: 4px 7px !important;
+  gap: 5px !important;
 }
 
 #tua-panel.tua-docked #tua-input {
-  min-height: 37px !important;
-  max-height: clamp(37px, calc(var(--tua-dock-height, 170px) * .30), 6em) !important;
+  min-height: 28px !important;
+  max-height: clamp(28px, calc(var(--tua-dock-height, 170px) * .30), 6em) !important;
   overflow-y: auto !important;
 }
 
 #tua-panel.tua-docked #tua-send {
-  width: 40px !important;
-  min-width: 40px !important;
-  max-width: 40px !important;
-  flex-basis: 40px !important;
-  height: 37px !important;
-  font-size: 16px !important;
+  width: 26px !important;
+  min-width: 26px !important;
+  max-width: 26px !important;
+  flex: 0 0 26px !important;
+  height: 26px !important;
+  font-size: 12px !important;
 }
 
 /* At short dock heights, the Home controls and rooms need one scrollport. */
@@ -4730,8 +4739,10 @@ body.tua-panel-resizing-body {
 #tua-panel.tua-docked #tua-dock-resize:not([hidden]) {
   display: grid;
   place-items: center;
-  order: 1;
-  flex: 0 0 32px;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  align-self: stretch;
   width: 32px;
   height: 100%;
   border-radius: 3px;
@@ -4752,13 +4763,13 @@ body.tua-panel-resizing-body {
   background: color-mix(in srgb, var(--tua-text) 10%, transparent);
 }
 
-#leftSendForm > #tua-dock-restore {
+#form_sheld #tua-dock-restore {
   --tua-dock-restore-size: var(--iriver-send-control-size, var(--bottomFormBlockSize, 27px));
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: var(--tua-dock-restore-size);
-  height: var(--tua-dock-restore-size);
+  width: min(var(--tua-dock-restore-size), 22px) !important;
+  height: var(--tua-dock-restore-size) !important;
   min-width: 0;
   min-height: 0;
   margin: 0;
@@ -4768,14 +4779,29 @@ body.tua-panel-resizing-body {
   background: transparent;
   color: inherit;
   box-shadow: none;
-  font-size: min(19px, var(--bottomFormIconSize, 19px)) !important;
+  font-size: min(13px, var(--bottomFormIconSize, 13px)) !important;
+  font-weight: 400 !important;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
   line-height: 1 !important;
   opacity: .7;
   cursor: pointer;
 }
 
-#leftSendForm > #tua-dock-restore[hidden] { display: none !important; }
-#leftSendForm > #tua-dock-restore:is(:hover, :focus-visible) { opacity: 1; }
+/* Some themes position Send independently of its toolbar (iRiver).
+   Reserve space in the composer only while that fallback is present. */
+#form_sheld #tua-dock-restore.tua-dock-restore-absolute {
+  position: absolute !important;
+  right: calc(var(--tua-dock-restore-size) + var(--tua-dock-send-right, 0px) + 2px) !important;
+  bottom: var(--tua-dock-send-bottom, 0px) !important;
+  z-index: 1;
+}
+#nonQRFormItems:has(#tua-dock-restore.tua-dock-restore-absolute) > #send_textarea {
+  width: calc(100% - var(--iriver-send-control-size, var(--bottomFormBlockSize, 27px)) - 24px) !important;
+  flex-basis: calc(100% - var(--iriver-send-control-size, var(--bottomFormBlockSize, 27px)) - 24px) !important;
+}
+#form_sheld #tua-dock-restore[hidden] { display: none !important; }
+#form_sheld #tua-dock-restore:is(:hover, :focus-visible) { opacity: 1; }
 
 /* Dock Home: reuse its existing controls in a single compact header. */
 #tua-panel.tua-docked.tua-home-active #tua-home {
@@ -4834,7 +4860,31 @@ body.tua-panel-resizing-body {
   display: flex !important;
   flex-direction: column;
 }
-#tua-panel.tua-docked.tua-home-active.tua-dock-menu-open #tua-home { visibility: hidden; }
+/* Preserve the original Home content box while a transient view is open. */
+#tua-panel.tua-docked.tua-home-active:is(.tua-dock-menu-open, .tua-home-settings-open, .tua-home-choosing-mode) #tua-home {
+  display: flex !important;
+  visibility: hidden;
+}
+#tua-panel.tua-docked.tua-home-active.tua-dock-popup-above:not(.tua-collapsed) {
+  overflow: visible !important;
+  z-index: 31 !important;
+}
+#tua-panel.tua-docked.tua-home-active.tua-dock-popup-above:not(.tua-collapsed) .tua-window {
+  overflow: visible !important;
+}
+#tua-panel.tua-docked.tua-home-active.tua-dock-popup-above .tua-window > :is(#tua-room-list, #tua-mode-picker, #tua-in-panel-settings).open {
+  inset: auto 0 100% !important;
+  height: auto !important;
+  max-height: var(--tua-dock-popup-max, 240px) !important;
+  min-height: 0 !important;
+  z-index: 4 !important;
+  box-sizing: border-box;
+  border: 1px solid var(--tua-line) !important;
+  border-radius: 6px 6px 0 0 !important;
+  background: var(--tua-bg) !important;
+  box-shadow: 0 -3px 14px var(--tua-shadow) !important;
+  overflow-y: auto !important;
+}
 
 #tua-panel.tua-docked #tua-home-list {
   gap: 4px;
@@ -4865,17 +4915,17 @@ body.tua-panel-resizing-body {
 
 /* A short room list leaves the remaining space to RP. The saved height still
    caps long lists and is restored for chat, settings and mode selection. */
-#tua-panel.tua-docked.tua-home-active:not(.tua-home-choosing-mode):not(.tua-home-settings-open):not(.tua-dock-menu-open):not(.tua-collapsed) {
+#tua-panel.tua-docked.tua-home-active:not(.tua-collapsed) {
   height: var(--tua-dock-home-height, auto) !important;
   max-height: var(--tua-dock-home-height, var(--tua-dock-height, 38%)) !important;
 }
 
-#tua-panel.tua-docked.tua-home-active:not(.tua-home-choosing-mode):not(.tua-home-settings-open):not(.tua-dock-menu-open) .tua-window {
+#tua-panel.tua-docked.tua-home-active .tua-window {
   height: var(--tua-dock-home-height, auto) !important;
   max-height: var(--tua-dock-home-height, var(--tua-dock-height, 38%));
 }
 
-#tua-panel.tua-docked.tua-home-active:not(.tua-home-choosing-mode):not(.tua-home-settings-open):not(.tua-dock-menu-open) #tua-home {
+#tua-panel.tua-docked.tua-home-active #tua-home {
   max-height: max(0px, calc(var(--tua-dock-home-height, var(--tua-dock-height, 170px)) - var(--tua-dock-header-height) - 2px));
 }
 
@@ -4896,7 +4946,7 @@ body.tua-panel-resizing-body {
   }
 
   #tua-panel.tua-docked:not(.tua-collapsed) .tua-header { padding: 1px 5px !important; gap: 3px !important; }
-  #tua-panel.tua-docked .tua-input-row { padding: 7px 8px !important; }
+  #tua-panel.tua-docked .tua-input-row { padding: 4px 6px !important; }
   #tua-panel.tua-docked #tua-dock-resize:not([hidden]) { height: 100%; }
   #tua-panel.tua-docked #tua-input { font-size: max(16px, var(--tua-font-size)) !important; }
 
@@ -4908,8 +4958,7 @@ body.tua-panel-resizing-body {
     padding-block: 0 !important;
   }
 
-  #sheld.tua-dock-rp-tight > #tua-panel #tua-input,
-  #sheld.tua-dock-rp-tight > #tua-panel #tua-send {
+  #sheld.tua-dock-rp-tight > #tua-panel #tua-input {
     min-height: 28px !important;
     max-height: max(28px, calc(var(--tua-dock-height) - var(--tua-dock-header-height) - 3px)) !important;
     margin-block: 0 !important;
@@ -4925,9 +4974,9 @@ body.tua-panel-resizing-body {
 
   #tua-panel.tua-docked .tua-reply-preview-text strong { max-width: 45%; }
 
-  #leftSendForm > #tua-dock-restore {
-    width: min(var(--tua-dock-restore-size), 24px);
-    font-size: min(14px, .9rem, var(--bottomFormIconSize, 14px)) !important;
+  #form_sheld #tua-dock-restore {
+    width: min(var(--tua-dock-restore-size), 22px) !important;
+    font-size: min(12px, .9rem, var(--bottomFormIconSize, 12px)) !important;
     -webkit-text-size-adjust: none;
     text-size-adjust: none;
   }
