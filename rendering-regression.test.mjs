@@ -432,6 +432,13 @@ const fixture = function () {
       eq(view.getComputedStyle(child.getElementById('tua-title-text')).display,'none','no dock app title');
       eq(view.getComputedStyle(child.querySelector('.tua-title')).fontWeight,'400','dock title typography is regular');
       eq(view.getComputedStyle(child.getElementById('tua-home-new')).fontWeight,'400','dock plus button is regular');
+      // The custom theme derives its colors from ST; supply host colors in this isolated iframe.
+      for (const [key,value] of Object.entries({
+        SmartThemeBlurTintColor:'#f7f1ec', SmartThemeUserMesBlurTintColor:'#eadbe2',
+        SmartThemeBotMesBlurTintColor:'#fffaf7', SmartThemeBorderColor:'#d8c7cd',
+        SmartThemeBodyColor:'#54474d', SmartThemeQuoteColor:'#85717a',
+        SmartThemeEmColor:'#be91a5', SmartThemeUnderlineColor:'#b993a3',
+      })) child.documentElement.style.setProperty('--'+key,value);
       const plus = child.getElementById('tua-home-new');
       const colorProbe = child.createElement('div');
       colorProbe.style.cssText = 'position:absolute;visibility:hidden;background:var(--tua-button-bg);border:1px solid var(--tua-line)';
@@ -497,7 +504,20 @@ const fixture = function () {
       eq(panel.getBoundingClientRect().height,180,'manual Home size is retained when returning');
       panel.style.removeProperty('--tua-dock-home-height');
       list.innerHTML=originalRows;
-      panel.classList.remove('tua-home-active');
+      panel.classList.add('tua-dock-home-bar-only');
+      eq(panel.getBoundingClientRect().height,32,'Home can fold to just its header');
+      eq(view.getComputedStyle(home).visibility,'hidden','folded Home contents hidden');
+      check(plus.getBoundingClientRect().height>0,'folded header remains usable');
+      panel.classList.remove('tua-dock-home-bar-only','tua-home-active');
+      panel.classList.add('tua-dock-chat-bar-only');
+      eq(panel.getBoundingClientRect().height,32,'conversation can fold to just its header');
+      eq(view.getComputedStyle(child.querySelector('.tua-input-row')).visibility,'hidden','folded composer hidden');
+      const draft=child.getElementById('tua-input');
+      draft.value='Kept draft';
+      panel.classList.remove('tua-dock-chat-bar-only');
+      eq(panel.getBoundingClientRect().height,245,'conversation expands again');
+      eq(draft.value,'Kept draft','folding preserves composer');
+      eq(view.getComputedStyle(child.querySelector('.tua-input-row')).visibility,'visible','composer becomes visible again');
       panel.classList.add('tua-dock-menu-open');
       check(child.getElementById('tua-home-search').getBoundingClientRect().width>0,'room menu reveals same Home search inside chat');
       eq(panel.getBoundingClientRect().height,245,'chat menu leaves conversation height unchanged');

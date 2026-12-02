@@ -4945,3 +4945,29 @@ body.tua-panel-resizing-body {
     text-size-adjust: none;
   }
 }
+
+
+/* A manually folded dock occupies just its original header and border.
+   Keep the state per view; never turn it into the separate minimized launcher. */
+#tua-panel.tua-docked:not(.tua-collapsed):is(.tua-home-active.tua-dock-home-bar-only, :not(.tua-home-active).tua-dock-chat-bar-only) {
+  --tua-dock-header-height: 28px;
+  height: calc(var(--tua-dock-header-height) + 2px) !important;
+  min-height: calc(var(--tua-dock-header-height) + 2px) !important;
+  max-height: calc(var(--tua-dock-header-height) + 2px) !important;
+  flex: 0 0 auto !important;
+}
+#tua-panel.tua-docked:not(.tua-collapsed):is(.tua-home-active.tua-dock-home-bar-only, :not(.tua-home-active).tua-dock-chat-bar-only) .tua-window {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+#tua-panel.tua-docked:not(.tua-collapsed):is(.tua-home-active.tua-dock-home-bar-only, :not(.tua-home-active).tua-dock-chat-bar-only) .tua-window > :not(.tua-header) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  #tua-panel.tua-docked:not(.tua-collapsed):is(.tua-home-active.tua-dock-home-bar-only, :not(.tua-home-active).tua-dock-chat-bar-only),
+  #sheld.tua-dock-host[style*="--tua-dock-viewport:"] > #tua-panel.tua-docked:not(.tua-collapsed):is(.tua-home-active.tua-dock-home-bar-only, :not(.tua-home-active).tua-dock-chat-bar-only) {
+    --tua-dock-header-height: 30px;
+  }
+}
