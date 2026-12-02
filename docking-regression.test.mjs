@@ -46,7 +46,7 @@ test('an immovable keyboard-constrained grip preserves the saved dock height', (
   const saves = [];
   const limits = { min:100, max:100 };
   const { startDockResize, resizeDockFromKeyboard } = new Function('measureDockHeightLimits', 'setDockHeight', 'saveDockHeight',
-    'const dockHost={}, dockResize=null, panelEl={offsetHeight:100};\n' +
+    'const dockHost={}, dockResize=null, panelEl={offsetHeight:100,style:{getPropertyValue:()=>"100px"}};\n' +
     extract('startDockResize') + '\n' + extract('resizeDockFromKeyboard') +
     '\nreturn {startDockResize, resizeDockFromKeyboard};'
   )(() => limits, value => Math.max(limits.min,Math.min(limits.max,value)), value => saves.push(value));
@@ -104,4 +104,15 @@ test('a dedicated request accepts new turns in the same RP but never a different
   host.chatId = 'rp-a';
   person.key = 'persona-b';
   assert.equal(isGenerationStorageContextCurrent(dedicated), false);
+});
+
+
+test('resizing compact Home uses the saved dock cap rather than the short rendered list', () => {
+  const saves=[];
+  const resize=new Function('measureDockHeightLimits','setDockHeight','saveDockHeight',
+    'const dockHost={}, dockResize=null, panelEl={offsetHeight:80,style:{getPropertyValue:()=>"245px"}};\n' +
+    extract('resizeDockFromKeyboard') + '\nreturn resizeDockFromKeyboard;'
+  )(() => ({min:158,max:400}), value=>Math.max(158,Math.min(400,value)), value=>saves.push(value));
+  resize({key:'ArrowUp',preventDefault(){},stopPropagation(){}});
+  assert.deepEqual(saves,[253]);
 });

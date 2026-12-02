@@ -6957,7 +6957,7 @@ function startDockResize(event) {
   event.stopPropagation();
   const controller = new AbortController();
   const gesture = { grip, controller, pointerId: event.pointerId, frame: null,
-    limits, startY: event.clientY, height: panelEl.offsetHeight, delta: 0 };
+    limits, startY: event.clientY, height: Number.parseFloat(panelEl.style.getPropertyValue('--tua-dock-height')) || panelEl.offsetHeight, delta: 0 };
   dockResize = gesture;
   panelEl.classList.add('tua-dock-resizing');
   const { signal } = controller;
@@ -6988,7 +6988,7 @@ function resizeDockFromKeyboard(event) {
   event.stopPropagation();
   const limits = measureDockHeightLimits();
   const step = event.shiftKey ? 32 : 8;
-  const current = panelEl.offsetHeight;
+  const current = Number.parseFloat(panelEl.style.getPropertyValue('--tua-dock-height')) || panelEl.offsetHeight;
   const next = event.key === 'Home' ? limits.min : event.key === 'End' ? limits.max
     : current + (event.key === 'ArrowUp' ? step : -step);
   const height = setDockHeight(next, limits);
