@@ -371,16 +371,25 @@ const fixture = function () {
         <div id="leftSendForm" style="--iriver-send-control-size:31px">
           <button type="button" id="tua-dock-restore">🍈</button></div>
         <div id="tua-settings" class="tua-settings-mini" style="width:420px">
-          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="position">Display position</label>
-          <div class="tua-profile-row"><select id="position"><option>Above input</option></select></div></div>
-          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="profile">Connection profile</label>
-          <div class="tua-profile-row"><select id="profile"><option>A long dedicated connection profile name</option></select></div></div>
+          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="tua-display-position">Display position</label>
+          <div class="tua-profile-row"><select id="tua-display-position"><option>Above input</option></select></div></div>
+          <div class="tua-global-profile-box"><label class="tua-global-profile-title" for="tua-setting-profile">Connection profile</label>
+          <div class="tua-profile-row"><select id="tua-setting-profile"><option>A long dedicated connection profile name</option></select></div></div>
         </div>`;
       const panel = child.getElementById('tua-panel');
       const home = child.getElementById('tua-home');
       const list = child.getElementById('tua-home-list');
       const view = frame.contentWindow;
       eq(view.getComputedStyle(home).overflowY,'auto','dock Home owns scroll');
+      eq(view.getComputedStyle(child.getElementById('tua-home-search')).fontSize,'12px','dock search follows existing font size');
+      const roomAction = child.createElement('button');
+      roomAction.title = 'Delete room';
+      const actionRow = child.createElement('div');
+      actionRow.id = 'tua-room-actions';
+      actionRow.append(roomAction);
+      panel.append(actionRow);
+      eq(view.getComputedStyle(roomAction,'::after').content,'none','room actions keep icons without generated text');
+      actionRow.remove();
       check(list.firstElementChild.getBoundingClientRect().bottom <= home.getBoundingClientRect().bottom,
         'first room card is fully visible at the normal dock height');
       panel.style.setProperty('--tua-dock-height','140px');
@@ -394,8 +403,8 @@ const fixture = function () {
       eq(restore.getBoundingClientRect().height,31,'mobile restore keeps the native toolbar height');
       panel.classList.remove('tua-docked');
       eq(view.getComputedStyle(list).overflowY,'auto','floating Home keeps its room-list scroll');
-      const position = child.getElementById('position').getBoundingClientRect();
-      const profile = child.getElementById('profile').getBoundingClientRect();
+      const position = child.getElementById('tua-display-position').getBoundingClientRect();
+      const profile = child.getElementById('tua-setting-profile').getBoundingClientRect();
       eq(position.width,profile.width,'settings dropdowns share the same width');
       eq(position.left,profile.left,'settings dropdowns align on the same left edge');
     } finally {

@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.5.11
+ * 🐕 콩고물 톡 v5.6.3
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.2';
+const EXTENSION_VERSION = '5.6.3';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -6630,9 +6630,9 @@ function renderSettings() {
     <div class="inline-drawer-content" style="display:none;">
       <div class="tua-settings-inner">
       <div class="tua-global-profile-box">
-        <label class="tua-global-profile-title" for="tua-display-position">${uiHtml('dock.position')}</label>
+        <div class="tua-global-profile-title" id="tua-display-position-label">${uiHtml('dock.position')}</div>
         <div class="tua-profile-row">
-          <select id="tua-display-position" class="text_pole">
+          <select id="tua-display-position" class="text_pole" aria-labelledby="tua-display-position-label">
             <option value="floating">${uiHtml('dock.floating')}</option>
             <option value="above">${uiHtml('dock.above')}</option>
             <option value="below">${uiHtml('dock.below')}</option>
@@ -6640,9 +6640,9 @@ function renderSettings() {
         </div>
       </div>
       <div class="tua-global-profile-box">
-        <label class="tua-global-profile-title" for="tua-setting-profile">${uiHtml('settings.profile')}</label>
+        <div class="tua-global-profile-title" id="tua-setting-profile-label">${uiHtml('settings.profile')}</div>
         <div class="tua-profile-row">
-          <select id="tua-setting-profile" class="text_pole"></select>
+          <select id="tua-setting-profile" class="text_pole" aria-labelledby="tua-setting-profile-label"></select>
         </div>
       </div>
       <div class="tua-global-debug-box">
