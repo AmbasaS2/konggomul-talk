@@ -525,6 +525,35 @@ const fixture = function () {
       const send=child.getElementById('tua-send');
       eq(send.getBoundingClientRect().width,26,'dock send button retains original width');
       eq(send.getBoundingClientRect().height,26,'dock send button retains original height');
+      const composer=child.getElementById('tua-input');
+      const composerMetrics=()=>[
+        view.getComputedStyle(composer).fontSize,
+        send.getBoundingClientRect().width,
+        send.getBoundingClientRect().height,
+        view.getComputedStyle(send).fontSize,
+      ];
+      for(const width of [375,900]) {
+        frame.style.width=width+'px';
+        for(const theme of ['konggomul','chocoStrawberry','melonSoda','blackWhite','custom']) {
+          panel.dataset.tuaTheme=theme;
+          for(const size of [12,14,18]) {
+            panel.style.setProperty('--tua-font-size',size+'px');
+            panel.classList.remove('tua-docked');
+            const floating=composerMetrics();
+            panel.classList.add('tua-docked');
+            eq(floating.join(','),[size+'px',26,26,'12px'].join(','),'floating composer baseline');
+            eq(composerMetrics().join(','),floating.join(','),width+' '+theme+' dock matches floating composer');
+            for(const element of [panel,panel.querySelector('.tua-window'),header]) {
+              eq(view.getComputedStyle(element).borderTopLeftRadius,'8px','dock rounded top left');
+              eq(view.getComputedStyle(element).borderTopRightRadius,'8px','dock rounded top right');
+              eq(view.getComputedStyle(element).borderBottomLeftRadius,'0px','dock remains flush at bottom');
+            }
+          }
+        }
+      }
+      frame.style.width='375px';
+      panel.dataset.tuaTheme=previousTheme;
+      panel.style.setProperty('--tua-font-size','12px');
       panel.classList.add('tua-home-active');
       eq(panel.getBoundingClientRect().height,180,'manual Home size is retained when returning');
       panel.style.removeProperty('--tua-dock-home-height');

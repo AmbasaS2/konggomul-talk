@@ -4512,7 +4512,7 @@ body.tua-panel-resizing-body {
   max-height: 100% !important;
   margin: 0 !important;
   border: 0 !important;
-  border-radius: 0 !important;
+  border-radius: 8px 8px 0 0 !important;
   box-shadow: none !important;
   z-index: auto !important;
 }
@@ -4522,7 +4522,7 @@ body.tua-panel-resizing-body {
   min-height: 0 !important;
   border: 0 !important;
   border-block: 1px solid var(--tua-line) !important;
-  border-radius: 0 !important;
+  border-radius: 8px 8px 0 0 !important;
   box-shadow: none !important;
 }
 
@@ -4548,7 +4548,7 @@ body.tua-panel-resizing-body {
   min-height: var(--tua-dock-header-height) !important;
   padding: 2px 7px !important;
   gap: 5px !important;
-  border-radius: 0 !important;
+  border-radius: 8px 8px 0 0 !important;
   overflow: visible !important;
   background: var(--tua-header-a, var(--tua-bg)) !important;
   border-bottom: 1px solid var(--tua-line) !important;
@@ -4666,15 +4666,6 @@ body.tua-panel-resizing-body {
   min-height: 28px !important;
   max-height: clamp(28px, calc(var(--tua-dock-height, 170px) * .30), 6em) !important;
   overflow-y: auto !important;
-}
-
-#tua-panel.tua-docked #tua-send {
-  width: 26px !important;
-  min-width: 26px !important;
-  max-width: 26px !important;
-  flex: 0 0 26px !important;
-  height: 26px !important;
-  font-size: 12px !important;
 }
 
 /* At short dock heights, the Home controls and rooms need one scrollport. */
@@ -4930,7 +4921,6 @@ body.tua-panel-resizing-body {
 
   #tua-panel.tua-docked:not(.tua-collapsed) .tua-header { padding: 1px 5px !important; gap: 3px !important; }
   #tua-panel.tua-docked .tua-input-row { padding: 4px 6px !important; }
-  #tua-panel.tua-docked #tua-input { font-size: max(16px, var(--tua-font-size)) !important; }
 
   #tua-panel.tua-docked #tua-messages { padding: 9px 10px !important; }
 
