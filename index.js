@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.15
+ * 🐕 콩고물 톡 v5.6.16
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.15';
+const EXTENSION_VERSION = '5.6.16';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -5439,47 +5439,62 @@ function removeDockRestoreButton() {
 
 function findDockRestoreAnchor(form, side = 'left') {
   if (!form) return null;
-  const extensions = form.querySelector('#extensionsMenuButton');
-  const send = form.querySelector('#send_but');
-  if (side === 'right' && send?.parentElement) return { anchor: send, after: false };
-  if (extensions?.getClientRects().length) return { anchor: extensions, after: true };
-  if (send?.parentElement) return { anchor: send, after: false };
-  if (extensions?.parentElement) return { anchor: extensions, after: true };
-  return null;
+  // Use the same native toolbar rows as the other extensions, even when the
+  // theme positions Send absolutely outside the toolbar's normal flow.
+  const left = form.querySelector('#leftSendForm');
+  const right = form.querySelector('#rightSendForm');
+  const toolbar = (side === 'right' ? [right, left] : [left, right])
+    .find(element => element?.getClientRects().length);
+  if (!toolbar) return null;
+  const orderOf = element => Number.parseInt(getComputedStyle(element).order, 10) || 0;
+  const menus = Array.from(toolbar.children).filter(element =>
+    element.id === 'options_button' || element.id === 'extensionsMenuButton');
+  const lastMenu = menus.reduce((last, menu) =>
+    !last || orderOf(menu) >= orderOf(last) ? menu : last, null);
+  const send = Array.from(toolbar.children).find(element => element.id === 'send_but');
+  const order = lastMenu ? orderOf(lastMenu) : send ? Math.min(0, orderOf(send)) : 0;
+  return { toolbar, lastMenu, send, order };
 }
 
 function ensureDockRestoreButton(placement) {
   if (!placement) return;
-  const { anchor, after } = placement;
-  if (dockRestoreButton?.parentElement === anchor.parentElement &&
-      (after ? anchor.nextElementSibling : anchor.previousElementSibling) === dockRestoreButton) return;
-  removeDockRestoreButton();
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.id = 'tua-dock-restore';
-  button.title = uiText('panel.reopen');
-  button.setAttribute('aria-label', uiText('panel.reopen'));
-  button.textContent = getTheme().titleIcon || THEMES.konggomul.titleIcon;
-  button.addEventListener('click', event => {
-    event.stopPropagation();
-    setPanelCollapsed(false);
-    if (panelRenderPending && canRenderPanel()) renderAll();
-    else applyVisualSettings();
-  });
-  button.addEventListener('keydown', event => {
-    if (event.key === 'Enter') event.stopPropagation();
-  });
-  // Match the anchor's flex order; DOM insertion alone is insufficient
-  // because SillyTavern assigns an explicit order to its extension menu.
-  const anchorStyle = getComputedStyle(anchor);
-  button.style.order = anchorStyle.order;
-  if (!after && anchorStyle.position === 'absolute') {
-    button.classList.add('tua-dock-restore-absolute');
-    button.style.setProperty('--tua-dock-send-right', anchorStyle.right === 'auto' ? '0px' : anchorStyle.right);
-    button.style.setProperty('--tua-dock-send-bottom', anchorStyle.bottom === 'auto' ? '0px' : anchorStyle.bottom);
+  const { toolbar, lastMenu, send, order } = placement;
+  if (dockRestoreButton?.parentElement === toolbar) {
+    // Stay in place unless a native boundary moved. Do not compete for the
+    // slot immediately beside another extension or recreate its neighbors.
+    const children = Array.from(toolbar.children);
+    const currentOrder = Number.parseInt(getComputedStyle(dockRestoreButton).order, 10) || 0;
+    const index = children.indexOf(dockRestoreButton);
+    const menuOrder = lastMenu ? Number.parseInt(getComputedStyle(lastMenu).order, 10) || 0 : 0;
+    const sendOrder = send ? Number.parseInt(getComputedStyle(send).order, 10) || 0 : 0;
+    const afterMenu = !lastMenu || currentOrder > menuOrder
+      || (currentOrder === menuOrder && index > children.indexOf(lastMenu));
+    const beforeSend = !send || currentOrder < sendOrder
+      || (currentOrder === sendOrder && index < children.indexOf(send));
+    if (afterMenu && beforeSend) return;
   }
-  if (after) anchor.after(button);
-  else anchor.before(button);
+  let button = dockRestoreButton;
+  if (!button) {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'tua-dock-restore';
+    button.title = uiText('panel.reopen');
+    button.setAttribute('aria-label', uiText('panel.reopen'));
+    button.textContent = getTheme().titleIcon || THEMES.konggomul.titleIcon;
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      setPanelCollapsed(false);
+      if (panelRenderPending && canRenderPanel()) renderAll();
+      else applyVisualSettings();
+    });
+    button.addEventListener('keydown', event => {
+      if (event.key === 'Enter') event.stopPropagation();
+    });
+  }
+  button.style.order = String(order);
+  if (lastMenu) lastMenu.after(button);
+  else if (send) send.before(button);
+  else toolbar.prepend(button);
   dockRestoreButton = button;
 }
 
