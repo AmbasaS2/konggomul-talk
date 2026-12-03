@@ -621,6 +621,97 @@ const fixture = function () {
       frame.remove();
     }
   });
+  run('settings use dock width and preserve visible native checkboxes and disclosures', () => {
+    const frame=document.createElement('iframe');
+    frame.style.cssText='width:1000px;height:850px;border:0';
+    document.body.append(frame);
+    try {
+      const child=frame.contentDocument, view=frame.contentWindow;
+      const style=child.createElement('style');
+      // Simulate the host's checkbox reset and over-broad themed input rules.
+      style.textContent='input[type="checkbox"] { appearance:none !important; -webkit-appearance:none !important; background:white !important; border-radius:999px !important; padding:8px !important; }\n'+window.kongDockStyles;
+      child.head.append(style);
+      child.body.style.margin='0';
+      child.body.innerHTML='<div id="settings-host" style="width:375px"><div id="tua-panel" class="tua-visible tua-docked" data-tua-theme="melonSoda" style="--tua-font-size:12px;--tua-dock-height:810px"><div class="tua-window"><div class="tua-header">Header</div>'+window.kongSettingsMarkup+'</div></div></div>';
+      const panel=child.getElementById('tua-panel');
+      const host=child.getElementById('settings-host');
+      const settings=child.getElementById('tua-in-panel-settings');
+      settings.classList.add('open');
+      const el=id=>child.getElementById(id);
+      const rect=id=>el(id).getBoundingClientRect();
+      const label=id=>el(id).closest('label').getBoundingClientRect();
+      const cols=node=>view.getComputedStyle(node).gridTemplateColumns.split(' ').length;
+      const themes=settings.querySelector('.tua-theme-buttons');
+      const personal=settings.querySelector('.tua-personal-advanced');
+      const group=settings.querySelector('.tua-group-advanced');
+      const data=settings.querySelector('.tua-data-advanced');
+      const personalGrid=settings.querySelector('.tua-personal-settings');
+      const groupGrid=settings.querySelector('.tua-group-settings');
+      const dataGrid=settings.querySelector('.tua-data-management');
+      const checkboxes=[...settings.querySelectorAll('input[type="checkbox"]')];
+      eq(checkboxes.length,9,'all existing common, personal and group checks preserved');
+      for(const width of [375,500,725,900]) {
+        host.style.width=width+'px';
+        const wide=width>=480, veryWide=width>=700;
+        eq(view.getComputedStyle(settings).display,wide?'grid':'block','layout uses panel width '+width);
+        eq(cols(themes),veryWide?5:2,'theme columns '+width);
+        for(const detail of [personal,group,data]) {
+          detail.open=false;
+          check(detail.querySelector('summary').getBoundingClientRect().height>0,'closed summary remains visible');
+          detail.open=true;
+        }
+        eq(view.getComputedStyle(personalGrid).display,wide?'grid':'block','personal layout '+width);
+        eq(view.getComputedStyle(groupGrid).display,wide?'grid':'flex','group layout '+width);
+        eq(view.getComputedStyle(dataGrid).display,veryWide?'grid':'flex','data layout '+width);
+        if(wide) {
+          check(Math.abs(label('tua-panel-output-language').top-label('tua-panel-user-nickname').top)<2,'language and nickname share a row');
+          check(Math.abs(label('tua-panel-font').top-settings.querySelector('.tua-avatar-size-control').getBoundingClientRect().top)<2,'font and avatar share a row');
+          check(Math.abs(label('tua-panel-fixed-scrollbar').top-label('tua-panel-send-on-enter').top)<2,'common checkboxes share a row');
+          check(Math.abs(label('tua-panel-sentence-count').top-label('tua-panel-tokens').top)<2,'personal response controls share a row');
+          check(Math.abs(label('tua-panel-recent').top-label('tua-panel-memory').top)<2,'personal memory controls share a row');
+          check(Math.abs(label('tua-group-output').top-label('tua-group-memory-messages').top)<2,'group response controls share a row');
+          check(label('tua-panel-voice-note').width>label('tua-panel-tokens').width*1.8,'voice note spans both columns');
+        }
+        for(const theme of ['konggomul','chocoStrawberry','melonSoda','blackWhite','custom']) {
+          panel.dataset.tuaTheme=theme;
+          for(const size of [12,24]) {
+            panel.style.setProperty('--tua-font-size',size+'px');
+            for(const box of checkboxes) {
+              const initial=box.checked;
+              const computed=view.getComputedStyle(box);
+              eq(computed.appearance,'auto','native checkbox appearance restored');
+              eq(computed.width,'16px','checkbox width');
+              eq(computed.height,'16px','checkbox height');
+              check(computed.accentColor!=='auto','checkbox follows theme accent');
+              check(box.getBoundingClientRect().width>0,'checkbox is visible in opened section');
+              box.click();
+              eq(box.checked,!initial,'native check toggles');
+              box.click();
+              eq(box.checked,initial,'toggle restores original state');
+            }
+            check(settings.scrollWidth<=settings.clientWidth+2,'no settings horizontal overflow '+width+' '+theme+' '+size);
+            for(const id of ['tua-export-rooms','tua-import-rooms','tua-reset-all-rooms']) {
+              const button=el(id), bounds=rect(id);
+              check(bounds.width>0 && bounds.right<=settings.getBoundingClientRect().right+1,'data actions fit '+id);
+              check(button.scrollHeight<=button.clientHeight+2,'data action text fits '+id);
+            }
+          }
+        }
+      }
+      const stored=el('tua-panel-send-on-enter');
+      stored.checked=true;
+      panel.classList.remove('tua-docked');
+      eq(view.getComputedStyle(settings).display,'block','floating settings stays single column');
+      eq(cols(themes),2,'floating theme buttons retain original columns');
+      eq(stored.checked,true,'resize and switching modes preserve checked state');
+      panel.classList.add('tua-docked');
+      for(const detail of [personal,group,data]) detail.open=false;
+      check(!personal.open && !group.open && !data.open,'native disclosure state retained');
+      eq(el('tua-panel-tokens').getBoundingClientRect().height,0,'closed personal controls stay hidden');
+      eq(el('tua-group-output').getBoundingClientRect().height,0,'closed group controls stay hidden');
+      eq(el('tua-export-rooms').getBoundingClientRect().height,0,'closed data controls stay hidden');
+    } finally { frame.remove(); }
+  });
   document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify(results))));
 };
 
@@ -639,6 +730,12 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
     const fixtureSource=fixture.toString();
     const body=fixtureSource.slice(fixtureSource.indexOf('{')+1,fixtureSource.lastIndexOf('}'));
     const script='(function(){\n'+functions+'\n'+body+'\n})();';
+    const settingsStart=source.indexOf('<div id="tua-in-panel-settings" class="tua-in-panel-settings">');
+    const settingsEnd=source.indexOf('<div id="tua-messages" class="tua-messages">',settingsStart);
+    assert.ok(settingsStart>=0 && settingsEnd>settingsStart);
+    const locale=JSON.parse(fs.readFileSync(new URL('./i18n/ko-kr.json',import.meta.url),'utf8'));
+    const settingsMarkup=source.slice(settingsStart,settingsEnd).replace(/\$\{uiHtml\('([^']+)'\)\}/g,(_,key)=>String(locale['konggomul.'+key]||key).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'));
+
     const html='<!doctype html><meta charset="utf-8"><style>#tua-messages{height:140px;overflow:auto}.tua-msg{min-height:30px}</style>'+
       '<div id="sheld"><div id="chat"></div><div id="form_sheld"><div id="leftSendForm"><div id="options_button"></div><div id="extensionsMenuButton" style="order:4"></div></div><textarea id="send_textarea"></textarea><div id="rightSendForm"><div id="send_but" style="order:2"></div></div></div></div>'+
       '<select id="tua-display-mode"><option>floating</option><option>dock-left</option><option>dock-right</option></select><div id="tua-dock-position-row" hidden><select id="tua-display-position"><option>above</option><option>below</option></select></div>'+
@@ -648,14 +745,14 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
       '<span id="tua-char-name"></span><span id="tua-mode-badge"></span><div id="tua-room-list"></div>'+
       '<div id="tua-in-panel-settings"></div><div id="tua-mode-picker"></div><div id="tua-messages"></div><div id="tua-reply-preview"></div>'+
       '<textarea id="tua-input"></textarea><button id="tua-group-show-all"></button></div><pre id="result"></pre>'+
-      '<script>'+fs.readFileSync(jquery,'utf8').replace(/<\/script/gi,'<\\/script')+'</script><script>window.kongDockStyles='+JSON.stringify(stylesheet).replace(/<\/script/gi,'<\\/script')+';'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
+      '<script>'+fs.readFileSync(jquery,'utf8').replace(/<\/script/gi,'<\\/script')+'</script><script>window.kongDockStyles='+JSON.stringify(stylesheet).replace(/<\/script/gi,'<\\/script')+';window.kongSettingsMarkup='+JSON.stringify(settingsMarkup).replace(/<\/script/gi,'<\\/script')+';'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
     const file=path.join(dir,'fixture.html');fs.writeFileSync(file,html);
     const result=spawnSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','file://'+file],{encoding:'utf8',timeout:90000,maxBuffer:10*1024*1024});
     assert.equal(result.status,0,result.error?.message || result.stderr);
     const match=result.stdout.match(/<pre id="result">([A-Za-z0-9+/=]+)<\/pre>/);
     assert.ok(match,'browser fixture did not finish');
     const cases=JSON.parse(Buffer.from(match[1],'base64').toString('utf8'));
-    assert.equal(cases.length,16);
+    assert.equal(cases.length,17);
     for(const result of cases) await t.test(result.name,()=>assert.ok(result.pass,result.error));
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });

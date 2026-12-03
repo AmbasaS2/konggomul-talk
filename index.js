@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.14
+ * 🐕 콩고물 톡 v5.6.15
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.14';
+const EXTENSION_VERSION = '5.6.15';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -3641,14 +3641,6 @@ function ensurePanel() {
             <option value="bilingual">${uiHtml('panel.bilingual')}</option>
           </select>
         </label>
-        <label class="tua-checkbox-row" title="${uiHtml('panel.fixedScrollbarHint')}">
-          <input id="tua-panel-fixed-scrollbar" type="checkbox">
-          <span>${uiHtml('panel.fixedScrollbar')}</span>
-        </label>
-        <label class="tua-checkbox-row" title="${uiHtml('panel.sendOnEnterHint')}">
-          <input id="tua-panel-send-on-enter" type="checkbox">
-          <span>${uiHtml('panel.sendOnEnter')}</span>
-        </label>
         <label>${uiHtml('panel.nickname')}
           <input id="tua-panel-user-nickname" type="text" maxlength="16" placeholder="me" title="${uiHtml('panel.nicknameHint')}">
         </label>
@@ -3662,42 +3654,52 @@ function ensurePanel() {
           <input id="tua-panel-avatar-size" type="range" min="18" max="48" step="1" value="26">
           <div class="tua-avatar-size-limits"><span>18px</span><span>48px</span></div>
         </div>
+        <label class="tua-checkbox-row" title="${uiHtml('panel.fixedScrollbarHint')}">
+          <input id="tua-panel-fixed-scrollbar" type="checkbox">
+          <span>${uiHtml('panel.fixedScrollbar')}</span>
+        </label>
+        <label class="tua-checkbox-row" title="${uiHtml('panel.sendOnEnterHint')}">
+          <input id="tua-panel-send-on-enter" type="checkbox">
+          <span>${uiHtml('panel.sendOnEnter')}</span>
+        </label>
 
         <details class="tua-advanced-settings tua-personal-advanced">
           <summary>${uiHtml('settings.personalAdvanced')}</summary>
-          <label>${uiHtml('panel.sentences')}
-            <select id="tua-panel-sentence-count">
-              <option value="auto">${uiHtml('panel.auto')}</option>
-              <option value="1-3">${uiHtml('panel.sentences13')}</option>
-              <option value="2-5">${uiHtml('panel.sentences25')}</option>
-              <option value="6-10">${uiHtml('panel.sentences610')}</option>
-              <option value="11-18">${uiHtml('panel.sentences1118')}</option>
-            </select>
-          </label>
-          <label id="tua-personal-voice-note-wrap">${uiHtml('panel.voiceNote')}
-            <textarea id="tua-panel-voice-note" rows="5" placeholder="${uiHtml('panel.voiceNoteHint')}"></textarea>
-          </label>
-          <label class="tua-checkbox-row" title="${uiHtml('panel.presetHint')}">
-            <input id="tua-panel-include-preset" type="checkbox">
-            <span>${uiHtml('panel.preset')}</span>
-          </label>
-          <label class="tua-checkbox-row" title="${uiHtml('panel.lorebookHint')}">
-            <input id="tua-panel-include-lorebook" type="checkbox">
-            <span>${uiHtml('panel.lorebook')}</span>
-          </label>
-          <label class="tua-checkbox-row" title="${uiHtml('panel.extensionMemoryHint')}">
-            <input id="tua-panel-include-extension-memory" type="checkbox">
-            <span>${uiHtml('panel.extensionMemory')}</span>
-          </label>
-          <label>${uiHtml('panel.tokens')}
-            <input id="tua-panel-tokens" type="number" min="100" max="8000" step="50">
-          </label>
-          <label>${uiHtml('panel.recentRp')}
-            <input id="tua-panel-recent" type="number" min="0" max="100" step="1">
-          </label>
-          <label>${uiHtml('panel.roomMemory')}
-            <input id="tua-panel-memory" type="number" min="5" max="80" step="1" title="${uiHtml('panel.roomMemoryHint')}">
-          </label>
+          <div class="tua-personal-settings">
+            <label>${uiHtml('panel.sentences')}
+              <select id="tua-panel-sentence-count">
+                <option value="auto">${uiHtml('panel.auto')}</option>
+                <option value="1-3">${uiHtml('panel.sentences13')}</option>
+                <option value="2-5">${uiHtml('panel.sentences25')}</option>
+                <option value="6-10">${uiHtml('panel.sentences610')}</option>
+                <option value="11-18">${uiHtml('panel.sentences1118')}</option>
+              </select>
+            </label>
+            <label>${uiHtml('panel.tokens')}
+              <input id="tua-panel-tokens" type="number" min="100" max="8000" step="50">
+            </label>
+            <label>${uiHtml('panel.recentRp')}
+              <input id="tua-panel-recent" type="number" min="0" max="100" step="1">
+            </label>
+            <label>${uiHtml('panel.roomMemory')}
+              <input id="tua-panel-memory" type="number" min="5" max="80" step="1" title="${uiHtml('panel.roomMemoryHint')}">
+            </label>
+            <label class="tua-checkbox-row" title="${uiHtml('panel.presetHint')}">
+              <input id="tua-panel-include-preset" type="checkbox">
+              <span>${uiHtml('panel.preset')}</span>
+            </label>
+            <label class="tua-checkbox-row" title="${uiHtml('panel.lorebookHint')}">
+              <input id="tua-panel-include-lorebook" type="checkbox">
+              <span>${uiHtml('panel.lorebook')}</span>
+            </label>
+            <label class="tua-checkbox-row" title="${uiHtml('panel.extensionMemoryHint')}">
+              <input id="tua-panel-include-extension-memory" type="checkbox">
+              <span>${uiHtml('panel.extensionMemory')}</span>
+            </label>
+            <label id="tua-personal-voice-note-wrap">${uiHtml('panel.voiceNote')}
+              <textarea id="tua-panel-voice-note" rows="5" placeholder="${uiHtml('panel.voiceNoteHint')}"></textarea>
+            </label>
+          </div>
         </details>
 
         <details class="tua-advanced-settings tua-group-advanced" id="tua-group-settings">

@@ -4991,3 +4991,114 @@ body.tua-panel-resizing-body {
     --tua-dock-header-height: 30px;
   }
 }
+
+/* Native checkboxes must not inherit the panel's text-input decoration. */
+#tua-panel #tua-in-panel-settings input[type="checkbox"],
+#tua-panel .tua-mode-picker input[type="checkbox"] {
+  -webkit-appearance: checkbox !important;
+  appearance: auto !important;
+  accent-color: var(--tua-text, #333) !important;
+  box-sizing: border-box !important;
+  flex: 0 0 16px !important;
+  width: 16px !important;
+  min-width: 16px !important;
+  max-width: 16px !important;
+  height: 16px !important;
+  min-height: 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  cursor: pointer;
+}
+#tua-panel #tua-in-panel-settings input[type="checkbox"]:disabled,
+#tua-panel .tua-mode-picker input[type="checkbox"]:disabled {
+  opacity: .55 !important;
+  cursor: not-allowed;
+}
+#tua-panel #tua-in-panel-settings input[type="checkbox"]:focus-visible,
+#tua-panel .tua-mode-picker input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--tua-accent, currentColor) !important;
+  outline-offset: 2px;
+}
+#tua-panel #tua-in-panel-settings input[type="checkbox"]::before,
+#tua-panel #tua-in-panel-settings input[type="checkbox"]::after,
+#tua-panel .tua-mode-picker input[type="checkbox"]::before,
+#tua-panel .tua-mode-picker input[type="checkbox"]::after {
+  content: none !important;
+}
+
+/* Keep the existing native disclosure behavior even under host display overrides. */
+#tua-panel #tua-in-panel-settings .tua-advanced-settings:not([open]) > :not(summary) {
+  display: none !important;
+}
+
+/* Only the dock uses its own width, never the browser viewport, to reflow settings. */
+#tua-panel.tua-docked:not(.tua-collapsed) .tua-window {
+  container: tua-dock / inline-size;
+}
+@container tua-dock (min-width: 480px) {
+  #tua-panel.tua-docked #tua-in-panel-settings.open {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    align-items: start;
+    column-gap: 12px;
+    row-gap: 5px;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings > :is(label, .tua-avatar-size-control) {
+    grid-column: auto;
+    margin: 4px 0;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings .tua-avatar-size-control > label {
+    margin: 0;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings :is(.tua-personal-settings, .tua-group-settings) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 7px 12px;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings :is(.tua-personal-settings, .tua-group-settings) > label {
+    min-width: 0;
+  }
+  #tua-panel.tua-docked #tua-personal-voice-note-wrap {
+    grid-column: 1 / -1;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings :is(input:not([type="checkbox"]), select, textarea) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings label > span {
+    overflow-wrap: anywhere;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings .tua-data-actions > button {
+    height: auto !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container tua-dock (min-width: 700px) {
+  #tua-panel.tua-docked #tua-in-panel-settings .tua-theme-buttons {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings .tua-theme-buttons > button {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #tua-panel.tua-docked #tua-in-panel-settings .tua-data-management {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 12px;
+    align-items: end;
+  }
+}
