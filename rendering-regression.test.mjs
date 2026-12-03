@@ -543,6 +543,16 @@ const fixture = function () {
             panel.classList.add('tua-docked');
             eq(floating.join(','),[size+'px',26,26,'12px'].join(','),'floating composer baseline');
             eq(composerMetrics().join(','),floating.join(','),width+' '+theme+' dock matches floating composer');
+            const edge=view.getComputedStyle(header,'::after');
+            eq(edge.content,'""','dock outline is present');
+            eq(edge.borderTopWidth,'1px','dock outline top is one pixel');
+            eq(edge.borderLeftWidth,'1px','dock outline left is one pixel');
+            eq(edge.borderRightWidth,'1px','dock outline right is one pixel');
+            eq(edge.borderBottomWidth,'0px','dock outline does not duplicate the existing divider');
+            eq(edge.borderTopLeftRadius,'8px','dock outline follows the header corner');
+            eq(edge.pointerEvents,'none','dock outline never intercepts drag or buttons');
+            eq(view.getComputedStyle(header).borderTopWidth,'0px','outline adds no layout height');
+            eq(view.getComputedStyle(header).borderBottomWidth,'1px','existing divider is retained');
             for(const element of [panel,panel.querySelector('.tua-window'),header]) {
               eq(view.getComputedStyle(element).borderTopLeftRadius,'8px','dock rounded top left');
               eq(view.getComputedStyle(element).borderTopRightRadius,'8px','dock rounded top right');
