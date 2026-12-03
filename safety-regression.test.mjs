@@ -280,3 +280,35 @@ test('cleanup does not recreate panel, and custom theme icon is escaped',()=>{
   assert.ok(!/\b(?:setPanelVisible|ensurePanel)\(/.test(cleanup.replace(/\/\/[^\n]*/g,'')));
   assert.ok(menu.includes('escapeHtml(getTheme().menuIcon)'));
 });
+
+test('room storage is deferred until first actual access and prepared only once per lifecycle', async () => {
+  const f = fixture(['init','prepareRoomAccess','openPanelWhenReady'], [
+    "let runtimeActive=false,lifecycleEnabled=true,cleanInProgress=false,lifecycleEpoch=1,initialized=false,initPromise=null,roomAccessPromise=null,preparedRoomAccessEpoch=-1;",
+    "let roomStateCharKey=null,homeVisible=true,panelRenderPending=true,homeRenderPending=true,resumedRoomResetCount=0,generationInFlight=false,ordinaryStartPending=false,groupStartPending=false,owner='A';",
+    "const settings={enabled:true,openOnStart:false,collapsed:false,displayPosition:'floating'};const calls=[];const getSettings=()=>settings,getCharKey=()=>owner,isSharedRoomStore=k=>k==='guest';",
+    "const renderSettings=()=>calls.push('settings'),ensureLauncher=()=>true,withRoomStorageLock=fn=>fn(),initializeRoomFileStorage=async()=>{calls.push('files');return true;},bindLegacyCharacterKeys=()=>calls.push('keys'),attemptAutomaticLegacyCleanup=async()=>calls.push('cleanup');",
+    "const loadRooms=async({storageKey=owner}={})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);return true;},setPanelVisible=()=>calls.push('show'),setPanelCollapsed=v=>{settings.collapsed=v;},alert=()=>{},uiText=k=>k,uiErrorDetail=e=>String(e);",
+  ].join('\n'),'{init,prepareRoomAccess,openPanelWhenReady,settings,calls,setOwner:v=>owner=v,nextEpoch:()=>{lifecycleEpoch++;initialized=false;},setShared:()=>{roomStateCharKey="guest";homeVisible=false;}}');
+  await f.init();assert.deepEqual(f.calls,['settings']);
+  await Promise.all([f.prepareRoomAccess(),f.prepareRoomAccess()]);
+  assert.deepEqual(f.calls,['settings','files','keys','load:A','cleanup']);
+  f.setOwner('B');await f.openPanelWhenReady();assert.deepEqual(f.calls.slice(-2),['load:B','show']);
+  f.setShared();f.setOwner('C');await f.openPanelWhenReady();assert.equal(f.calls.at(-1),'show');
+  assert.equal(f.calls.filter(v=>v.startsWith('load:')).length,2);
+  f.nextEpoch();f.settings.openOnStart=true;await f.init();
+  assert.equal(f.settings.collapsed,true);assert.equal(f.calls.filter(v=>v==='files').length,1);
+  await f.openPanelWhenReady({expand:true});assert.equal(f.settings.collapsed,false);
+  assert.equal(f.calls.filter(v=>v==='files').length,2);assert.equal(f.calls.at(-2),'cleanup');
+});
+test('closed or minimized room defers owner normalization, without skipping generation cancellation', async () => {
+  const f=fixture(['bindRuntimeEvents'],[
+    "let chatChangedHandler=null,characterEditedHandler=null,eventHandlersBound=false,runtimeActive=true,lifecycleEnabled=true,cleanInProgress=false,panelEl={},lifecycleEpoch=1;",
+    "let generationInFlight=false,ordinaryStartPending=false,groupStartPending=false,activeGenerationTask={},roomStateCharKey='A',homeVisible=true,owner='B',visible=false,panelRenderPending=false,homeRenderPending=false;",
+    "const handlers={},calls=[];const ctx=()=>({eventSource:{on:(name,fn)=>handlers[name]=fn},event_types:{CHAT_CHANGED:'chat',CHARACTER_EDITED:'edited'}});",
+    "const canRenderPanel=()=>visible,getCharKey=()=>owner,isSharedRoomStore=()=>false,isGenerationStorageContextCurrent=()=>false,cancelCurrentGeneration=async()=>{generationInFlight=false;calls.push('cancel');},loadRooms=async({storageKey})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);},renderAll=()=>calls.push('render');",
+  ].join('\n'),'{bindRuntimeEvents,handlers,calls,setVisible:v=>visible=v,setGenerating:v=>generationInFlight=v,state:()=>({roomStateCharKey,panelRenderPending,homeRenderPending})}');
+  f.bindRuntimeEvents();await f.handlers.chat();assert.deepEqual(f.calls,[]);
+  assert.deepEqual(f.state(),{roomStateCharKey:'A',panelRenderPending:true,homeRenderPending:true});
+  f.setGenerating(true);await f.handlers.chat();assert.deepEqual(f.calls,['cancel']);
+  f.setVisible(true);await f.handlers.chat();assert.deepEqual(f.calls,['cancel','load:B']);
+});

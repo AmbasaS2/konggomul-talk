@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.16
+ * 🐕 콩고물 톡 v5.6.17
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.16';
+const EXTENSION_VERSION = '5.6.17';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -635,6 +635,8 @@ let lifecycleEpoch = 0;
 let persistenceEpoch = 0;
 let cleanInProgress = false;
 let initPromise = null;
+let roomAccessPromise = null;
+let preparedRoomAccessEpoch = -1;
 let appReadyInitHandler = null;
 
 function ctx() { return SillyTavern.getContext(); }
@@ -3823,7 +3825,7 @@ function ensurePanel() {
     if (panelEl.classList.contains('tua-docked')) cancelRoomLongPress();
   });
   $('#tua-collapse').on('click', (e) => { e.preventDefault(); e.stopPropagation(); setPanelCollapsed(true); });
-  $('#tua-collapsed-button').on('click', (e) => { e.preventDefault(); e.stopPropagation(); if (collapsedButtonSuppressClick) { collapsedButtonSuppressClick = false; return; } setPanelCollapsed(false); setPanelVisible(true); });
+  $('#tua-collapsed-button').on('click', (e) => { e.preventDefault(); e.stopPropagation(); if (collapsedButtonSuppressClick) { collapsedButtonSuppressClick = false; return; } void openPanelWhenReady({ expand: true }); });
   $('#tua-settings-open').on('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -4173,8 +4175,7 @@ function makePanelDraggable() {
     }
     if (shouldOpenCollapsedButton) {
       collapsedButtonSuppressClick = true;
-      setPanelCollapsed(false);
-      setPanelVisible(true);
+      void openPanelWhenReady({ expand: true });
       clearTimeout(collapsedSuppressTimer);
       collapsedSuppressTimer = window.setTimeout(() => { collapsedButtonSuppressClick = false; collapsedSuppressTimer = null; }, 350);
     }
@@ -5244,6 +5245,12 @@ async function runBulkConversationCleanup(scope) {
 }
 
 async function openConversationDataCleanupMenu() {
+  try {
+    if (!await prepareRoomAccess()) return;
+  } catch (error) {
+    alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
+    return;
+  }
   if (unsavedRoomOwners.size) {
     alert(uiText('dialog.storageWriteFailed', uiText('error.unsavedChanges')));
     return;
@@ -5483,9 +5490,7 @@ function ensureDockRestoreButton(placement) {
     button.textContent = getTheme().titleIcon || THEMES.konggomul.titleIcon;
     button.addEventListener('click', event => {
       event.stopPropagation();
-      setPanelCollapsed(false);
-      if (panelRenderPending && canRenderPanel()) renderAll();
-      else applyVisualSettings();
+      void openPanelWhenReady({ expand: true });
     });
     button.addEventListener('keydown', event => {
       if (event.key === 'Enter') event.stopPropagation();
@@ -5609,7 +5614,10 @@ function setPanelVisible(show, { persistPreference = true } = {}) {
   }
 }
 
-function togglePanel() { ensurePanel(); setPanelVisible(!panelEl.classList.contains('tua-visible')); }
+function togglePanel() {
+  if (panelEl?.classList.contains('tua-visible')) setPanelVisible(false);
+  else void openPanelWhenReady();
+}
 
 
 function getRoleAssignmentDeclaration(modeKey) {
@@ -7888,16 +7896,7 @@ function ensureExtensionMenuEntry() {
       saveSettings();
       hydrateGlobalSettingsUI();
     }
-    if (!panelEl && roomStateCharKey !== getCharKey() && !isSharedRoomStore(roomStateCharKey)) {
-      try {
-        if (!await loadRooms({ storageKey: getCharKey() })) return;
-      } catch (error) {
-        alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
-        return;
-      }
-    }
-    if (!runtimeActive || !lifecycleEnabled) return;
-    setPanelVisible(true);
+    await openPanelWhenReady();
   });
   entry.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -7948,6 +7947,13 @@ function bindRuntimeEvents() {
         // previous character and can never be copied into the next one.
         if (generationInFlight && (isSharedRoomStore(roomStateCharKey) || !isGenerationStorageContextCurrent(activeGenerationTask))) {
           await cancelCurrentGeneration({ persist: true, render: false, announce: false });
+        }
+        // A hidden panel has no room list to refresh. Keep the cancellation
+        // above for active responses; synchronize the owner when reopened.
+        if (!canRenderPanel() && !generationInFlight && !ordinaryStartPending && !groupStartPending) {
+          panelRenderPending = true;
+          homeRenderPending = true;
+          return;
         }
         const owner = getCharKey();
         const needsOwnerSwitch = roomStateCharKey !== owner
@@ -8059,6 +8065,63 @@ function cancelPendingInitialization() {
   }
 }
 
+// Delay the original, all-owner verified storage preparation until room access.
+// Do not substitute partial caches: reset counts, legacy identity claims, and
+// revision checks depend on the complete snapshot set.
+async function prepareRoomAccess(epoch = lifecycleEpoch) {
+  const current = () => runtimeActive && lifecycleEnabled && !cleanInProgress && epoch === lifecycleEpoch;
+  if (!current()) return false;
+  if (roomAccessPromise) {
+    const pending = roomAccessPromise;
+    if (pending.epoch === epoch) return pending.promise;
+    await pending.promise.catch(() => undefined);
+    return current() ? prepareRoomAccess(epoch) : false;
+  }
+  if (preparedRoomAccessEpoch === epoch) return true;
+  const work = (async () => {
+    const filesLoaded = await withRoomStorageLock(() => initializeRoomFileStorage(epoch));
+    if (!filesLoaded || !current()) return false;
+    bindLegacyCharacterKeys();
+    if (!await loadRooms({ expectedLifecycleEpoch: epoch, skipRender: true }) || !current()) return false;
+    panelRenderPending = true;
+    homeRenderPending = true;
+    await attemptAutomaticLegacyCleanup();
+    if (!current()) return false;
+    if (resumedRoomResetCount) {
+      const completed = resumedRoomResetCount;
+      resumedRoomResetCount = 0;
+      alert(uiText('dialog.cleanupResumed', completed));
+    }
+    preparedRoomAccessEpoch = epoch;
+    return true;
+  })();
+  const pending = { epoch, promise: work };
+  roomAccessPromise = pending;
+  try { return await work; }
+  finally { if (roomAccessPromise === pending) roomAccessPromise = null; }
+}
+
+async function openPanelWhenReady({ expand = false, persistPreference = true } = {}) {
+  const epoch = lifecycleEpoch;
+  const current = () => runtimeActive && lifecycleEnabled && !cleanInProgress && epoch === lifecycleEpoch;
+  try {
+    if (!await prepareRoomAccess(epoch) || !current()) return false;
+    const owner = getCharKey();
+    if (!generationInFlight && !ordinaryStartPending && !groupStartPending &&
+        roomStateCharKey !== owner && (homeVisible || !isSharedRoomStore(roomStateCharKey))) {
+      if (!await loadRooms({ expectedLifecycleEpoch: epoch, storageKey: owner, skipRender: true }) || !current()) return false;
+      panelRenderPending = true;
+      homeRenderPending = true;
+    }
+    if (expand) setPanelCollapsed(false);
+    setPanelVisible(true, { persistPreference });
+    return true;
+  } catch (error) {
+    if (current()) alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
+    return false;
+  }
+}
+
 async function init() {
   if (!lifecycleEnabled || cleanInProgress) return false;
   if (initialized) return true;
@@ -8068,30 +8131,17 @@ async function init() {
   const run = (async () => {
     runtimeActive = true;
     getSettings();
-    // Keep launcher, panel, and room actions unavailable until migration is
-    // fully backed up and the separate store files are verified.
-    const filesLoaded = await withRoomStorageLock(() => initializeRoomFileStorage(runEpoch));
-    if (!filesLoaded || !lifecycleEnabled || runEpoch !== lifecycleEpoch) return false;
-    bindLegacyCharacterKeys();
     renderSettings();
     if (!ensureLauncher()) return false;
     homeVisible = true;
-    const loaded = await loadRooms({ expectedLifecycleEpoch: runEpoch });
-    if (!loaded || !lifecycleEnabled || cleanInProgress || runEpoch !== lifecycleEpoch) return false;
     const startupSettings = getSettings();
     if (startupSettings.enabled && startupSettings.openOnStart) {
       if (startupSettings.displayPosition === 'floating') startupSettings.collapsed = true;
-      setPanelVisible(true, { persistPreference: false });
+      if (startupSettings.collapsed) setPanelVisible(true, { persistPreference: false });
+      else await openPanelWhenReady({ persistPreference: false });
     }
+    if (!lifecycleEnabled || cleanInProgress || runEpoch !== lifecycleEpoch) return false;
     initialized = true;
-    // Run after the room UI is ready; save failures must never block access to
-    // verified file-backed conversations or remove the original backup.
-    await attemptAutomaticLegacyCleanup();
-    if (resumedRoomResetCount) {
-      const completed = resumedRoomResetCount;
-      resumedRoomResetCount = 0;
-      alert(uiText('dialog.cleanupResumed', completed));
-    }
     return true;
   })();
   initPromise = run;
@@ -8129,7 +8179,7 @@ jQuery(() => {
         await init();
         if (roomFilesReady && !explicitRoomSelectionThisSession && !generationInFlight && lifecycleEnabled) {
           bindLegacyCharacterKeys();
-          if (!isSharedRoomStore(roomStateCharKey) && roomStateCharKey !== getCharKey()) await loadRooms();
+          if (canRenderPanel() && !isSharedRoomStore(roomStateCharKey) && roomStateCharKey !== getCharKey()) await loadRooms();
         }
         // Startup can begin before SillyTavern finishes restoring its global
         // settings. Retry once when APP_READY fires if copies still remain.
@@ -8156,7 +8206,7 @@ export function onEnable() {
   cleanInProgress = false;
   lifecycleEpoch += 1;
   const epoch = lifecycleEpoch;
-  const pending = initPromise;
+  const pending = initPromise || roomAccessPromise?.promise;
   if (pending) void pending.catch(() => undefined).finally(() => {
     if (lifecycleEnabled && epoch === lifecycleEpoch) requestInit();
   });

@@ -85,6 +85,10 @@ const fixture = function () {
   const applyVisualSettings = () => panelEl.classList.toggle('tua-collapsed',settings.collapsed);
   const ensurePanel = () => {};
   const bindRuntimeEvents = () => {};
+  const openPanelWhenReady = ({ expand = false, persistPreference = true } = {}) => {
+    if (expand) setPanelCollapsed(false);
+    setPanelVisible(true, { persistPreference });
+  };
   const bindPanelViewportRepairEvents = () => {};
   const unbindPanelViewportRepairEvents = () => {};
   const updatePanelResizeObservation = () => {};
