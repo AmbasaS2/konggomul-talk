@@ -154,3 +154,58 @@ test('dock resize can reach the header-only minimum and reopen each view indepen
   assert.equal(set(120,limits,true),120);
   assert.equal(classes.has('tua-dock-home-bar-only'),false);
 });
+
+
+test('normal mobile docking respects host height; only obstructed text editing temporarily caps it', () => {
+  const styleValues = new Map(), classes = new Set(), writes = [];
+  let viewport = { height: 844, offsetTop: 0, scale: 1 }, mobile = true;
+  let active = null, naturalBottom = 886;
+  const key = '--tua-dock-viewport', cap = () => styleValues.get(key);
+  const editable = { isContentEditable:false, matches: selector => selector.includes('textarea:not([readonly])') };
+  const button = { isContentEditable:false, matches: () => false };
+  const outside = { isContentEditable:true, matches: () => true };
+  const host = {
+    style: { getPropertyValue: key => styleValues.get(key) || '',
+      setProperty: (key,value) => { styleValues.set(key,value); writes.push([key,value]); },
+      removeProperty: key => { styleValues.delete(key); writes.push([key,'']); } },
+    classList: { toggle: (key,on) => on ? classes.add(key) : classes.delete(key),
+      remove: (...keys) => keys.forEach(key => classes.delete(key)) },
+    contains: node => node === editable || node === button,
+    // Model the browser's computed rect returning to its natural size when the cap is cleared.
+    getBoundingClientRect: () => ({ top:42, bottom:cap() ? Math.min(naturalBottom,42+parseInt(cap(),10)) : naturalBottom }),
+  };
+  const window = { get visualViewport() { return viewport; }, innerHeight:844,
+    matchMedia: () => ({ matches:mobile }) };
+  const document = { get activeElement() { return active; } };
+  const { applyDockGeometry, clearDockHost } = new Function('window','document','host',
+    'let dockHost=host, dockResize=null; const panelEl={style:{removeProperty(){}},classList:{remove(){}}};\n' +
+    'const measureDockHeightLimits=()=>({room:96,preferred:245});\n' +
+    'const getSettings=()=>({displayPosition:"above",dockHeights:{},dockHomeHeights:{}}); const setDockHeight=()=>{};\n' +
+    extract('applyDockGeometry')+'\n'+extract('clearDockHost')+
+    '\nreturn {applyDockGeometry,clearDockHost};'
+  )(window,document,host);
+  applyDockGeometry(); assert.equal(cap(),undefined,'normal dock never overrides user CSS');
+  active = editable; applyDockGeometry(); assert.equal(cap(),undefined,'focus alone is not a keyboard');
+  viewport.height = 500; active = null; applyDockGeometry(); assert.equal(cap(),undefined,'unfocused viewport change');
+  active = button; applyDockGeometry(); assert.equal(cap(),undefined,'button focus');
+  active = outside; applyDockGeometry(); assert.equal(cap(),undefined,'editing outside dock');
+  active = editable; viewport.scale = 1.5; applyDockGeometry(); assert.equal(cap(),undefined,'pinch zoom');
+  viewport.scale = 1; mobile = false; applyDockGeometry(); assert.equal(cap(),undefined,'desktop viewport');
+  mobile = true; naturalBottom = 490; applyDockGeometry(); assert.equal(cap(),undefined,'host already fits');
+  naturalBottom = 886; applyDockGeometry(); assert.equal(cap(),'458px','keyboard obstruction');
+  viewport.height = 530; applyDockGeometry(); assert.equal(cap(),'488px','existing cap tracks keyboard resizing');
+  const count = writes.length; applyDockGeometry(); assert.equal(writes.length,count,'same geometry performs no extra writes');
+  viewport.height = 844; applyDockGeometry(); assert.equal(cap(),undefined,'keyboard closed');
+  assert.equal(host.getBoundingClientRect().bottom,886,'natural height restored');
+  viewport.height = 500; applyDockGeometry(); assert.equal(cap(),'458px');
+  active = null; applyDockGeometry(); assert.equal(cap(),undefined,'editing ended');
+  active = editable; applyDockGeometry(); assert.equal(cap(),'458px');
+  clearDockHost(); assert.equal(cap(),undefined,'collapse/close/floating cleanup');
+  viewport = null; applyDockGeometry(); assert.equal(cap(),undefined);
+});
+
+test('dock CSS has no unconditional host height override', () => {
+  const css = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /#sheld\.tua-dock-host\s*\{/);
+  assert.match(css, /#sheld\.tua-dock-host\[style\*="--tua-dock-viewport:"\]\s*\{\s*max-height: var\(--tua-dock-viewport\) !important;/);
+});

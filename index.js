@@ -5,14 +5,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.17
+ * 🐕 콩고물 톡 v5.6.18
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.17';
+const EXTENSION_VERSION = '5.6.18';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -7084,13 +7084,24 @@ function setDockHeight(height, limits, home = false) {
 function applyDockGeometry() {
   if (!dockHost) return;
   const viewport = window.visualViewport;
-  const keyboardVisible = viewport && viewport.height + 2 < window.innerHeight;
+  const active = document.activeElement;
+  const editing = active && dockHost.contains(active) && (
+    active.isContentEditable || active.matches('textarea:not([readonly]):not(:disabled), input:not([readonly]):not(:disabled):is(:not([type]), [type="text"], [type="search"], [type="url"], [type="email"], [type="tel"], [type="password"], [type="number"])')
+  );
+  const keyboardVisible = Boolean(editing && viewport
+    && window.matchMedia('(max-width: 640px), (pointer: coarse)').matches
+    && Math.abs((viewport.scale ?? 1) - 1) < 0.02
+    && viewport.height + 2 < window.innerHeight);
   const style = dockHost.style;
-  // On a soft keyboard the visual viewport may shrink before ST's layout viewport.
+  // Normally defer to the host/theme height. Temporarily cap only a keyboard-
+  // obstructed dock, retaining the cap during the keyboard resize sequence.
   if (keyboardVisible) {
-    const visibleHeight = Math.max(1, Math.floor(viewport.offsetTop + viewport.height - dockHost.getBoundingClientRect().top));
-    const cap = `${visibleHeight}px`;
-    if (style.getPropertyValue('--tua-dock-viewport') !== cap) style.setProperty('--tua-dock-viewport', cap);
+    const bounds = dockHost.getBoundingClientRect();
+    const visibleBottom = viewport.offsetTop + viewport.height;
+    if (bounds.bottom > visibleBottom + 2 || style.getPropertyValue('--tua-dock-viewport')) {
+      const cap = `${Math.max(1, Math.floor(visibleBottom - bounds.top))}px`;
+      if (style.getPropertyValue('--tua-dock-viewport') !== cap) style.setProperty('--tua-dock-viewport', cap);
+    }
   } else if (style.getPropertyValue('--tua-dock-viewport')) {
     style.removeProperty('--tua-dock-viewport');
   }

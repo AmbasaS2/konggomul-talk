@@ -63,6 +63,7 @@ Under Extensions settings → **Konggomul Talk → Mode selection**, choose **Fl
 **Docked mode (icon left)** or **Docked mode (icon right)**.
 
 When you select a docked mode, **Dock position** appears. Choose Above input or Below input.\
+Since v5.6.18, normal docking respects SillyTavern's existing chat height, including custom mobile CSS; only a keyboard-obstructed dock is temporarily constrained.\
 The last dock position is remembered when you switch back to floating mode.
 
 <p align="center">
@@ -545,6 +546,7 @@ https://github.com/AmbasaS2/konggomul-talk
 **도킹 모드 (아이콘 왼쪽)**, **도킹 모드 (아이콘 오른쪽)**을 선택합니다.\
 
 도킹 모드를 선택하면 **도킹 위치**가 나타나며 입력창 위나 아래 중 선택할 수 있습니다.\
+v5.6.18부터 평소 도킹은 모바일 사용자 CSS를 포함한 실리태번의 기존 채팅 높이를 따르며, 키보드가 입력 영역을 가릴 때만 일시적으로 높이를 제한합니다.\
 플로팅으로 바꿔도 마지막 도킹 위치를 기억합니다.\
 
 <p align="center">

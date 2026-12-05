@@ -4907,10 +4907,6 @@ body.tua-panel-resizing-body {
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  #sheld.tua-dock-host {
-    max-height: calc(100dvh - var(--topBarBlockSize, 0px) - 1px) !important;
-  }
-
   #tua-panel.tua-docked:not(.tua-collapsed) {
     --tua-dock-header-height: 30px;
     --tua-dock-button-width: 24px;
