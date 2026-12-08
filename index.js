@@ -1,3 +1,4 @@
+import { slothDebug, mountSlothDebugPanel, copySlothDebugText } from './slothDebug.mjs';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from '../../../popup.js';
 import { saveSettings as saveSillyTavernSettings } from '../../../../script.js';
 import { GROUP_MEMORY_DEFAULT, GROUP_OUTPUT_DEFAULT, groupRoomFields, getGroupHistory, extractGroupResponse, parseGroupCompletion } from './group-talk.js';
@@ -5,14 +6,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.18
+ * 🐕 콩고물 톡 v5.6.19
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.18';
+const EXTENSION_VERSION = '5.6.19';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -2882,145 +2883,9 @@ async function refreshProfiles(options = {}) {
   }
 }
 
-const DEBUG_LOG_LIMIT = 50;
-const konggomulDebugLog = [];
-
-function sanitizeDebugData(value) {
-  const clean = (input, depth = 0) => {
-    if (input == null) return input;
-    if (depth > 3) return '[omitted]';
-    if (typeof input === 'string') return input.length > 220 ? `${input.slice(0, 220)}…` : input;
-    if (typeof input !== 'object') return input;
-    if (Array.isArray(input)) return input.slice(0, 8).map(item => clean(item, depth + 1));
-    const out = {};
-    for (const [key, raw] of Object.entries(input)) {
-      if (/preview|raw|prompt|stack|tokenBudgetNote/i.test(key)) continue;
-      if (/profileId|selectedProfile/i.test(key)) {
-        out[key] = raw ? '[selected]' : '';
-        continue;
-      }
-      if (/profileName/i.test(key)) {
-        out[key] = raw ? '[selected profile]' : '';
-        continue;
-      }
-      out[key] = clean(raw, depth + 1);
-    }
-    return out;
-  };
-  return clean(value);
+function addDebugLog(type, _message = '', data = null) {
+  typeof slothDebug !== "undefined" && slothDebug.record(type, data);
 }
-
-function addDebugLog(type, message = '', data = null) {
-  try {
-    const entry = {
-      at: new Date().toLocaleString(),
-      version: EXTENSION_VERSION,
-      type: String(type || 'log'),
-      message: String(message || ''),
-      data: sanitizeDebugData(data),
-    };
-    konggomulDebugLog.push(entry);
-    while (konggomulDebugLog.length > DEBUG_LOG_LIMIT) konggomulDebugLog.shift();
-    return entry;
-  } catch {
-    return null;
-  }
-}
-
-function getSafeDebugSettings() {
-  const s = getSettings();
-  return {
-    enabled: !!s.enabled,
-    theme: s.theme,
-    outputLanguage: s.outputLanguage,
-    sentenceCount: s.sentenceCount,
-    maxTokens: s.maxTokens,
-    recentMessages: s.recentMessages,
-    chatMemoryLimit: s.chatMemoryLimit,
-    includePreset: s.includePreset !== false,
-    includeLorebook: s.includeLorebook !== false,
-    includeExtensionMemory: s.includeExtensionMemory !== false,
-    userKongtalkNicknameSet: !!String(s.userKongtalkNickname || '').trim(),
-    userKongtalkNicknameLength: limitGraphemes(s.userKongtalkNickname || '', 4).length,
-    fontSize: s.fontSize,
-    profileMode: s.profileMode,
-    selectedProfile: Boolean(s.selectedProfile),
-    cachedProfileCount: (s.cachedProfiles || []).length,
-    sendToMainEnabled: !!s.sendToMainEnabled,
-    collapsed: !!s.collapsed,
-  };
-}
-
-function buildKonggomulDebugDump() {
-  const context = ctx();
-  const s = getSettings();
-  const active = getActiveRoom?.();
-  const profiles = getConnectionManagerProfilesRaw().map(normalizeCmProfile).filter(Boolean);
-  const selectedProfile = s.selectedProfile ? profiles.find(p => p.id === s.selectedProfile || p.name === s.selectedProfile) || null : null;
-  return JSON.stringify({
-    extension: '콩고물 톡',
-    version: EXTENSION_VERSION,
-    time: new Date().toLocaleString(),
-    characterLoaded: Boolean(getCharName()),
-    settings: getSafeDebugSettings(),
-    selectedProfile: Boolean(selectedProfile),
-    connectionManager: {
-      serviceAvailable: !!context?.ConnectionManagerRequestService?.sendRequest || !!globalThis.ConnectionManagerRequestService?.sendRequest,
-      profileCount: profiles.length,
-    },
-    generationFunctions: {
-      generateRaw: typeof context?.generateRaw === 'function',
-      generateQuietPrompt: typeof context?.generateQuietPrompt === 'function',
-    },
-    roomState: {
-      roomCount: roomState?.rooms?.length || 0,
-      activeMode: active?.mode || '',
-      activeMessageCount: active?.messages?.length || 0,
-      rooms: (roomState?.rooms || []).map(r => ({ mode: r.mode, messages: r.messages?.length || 0, pinned: !!r.pinned })),
-    },
-    recentDebugLog: konggomulDebugLog.slice(-40),
-  }, null, 2);
-}
-
-function showKonggomulDebugDump() {
-  const dump = buildKonggomulDebugDump();
-  const box = $('#tua-debug-panel');
-  const out = $('#tua-debug-output');
-  if (box.length) box.show();
-  if (out.length) out.val(dump).show();
-  setStatus('콩고물 톡 디버그 정보를 표시했습니다.');
-  return dump;
-}
-
-function toggleKonggomulDebugDump() {
-  const box = $('#tua-debug-panel');
-  if (box.length && box.is(':visible')) {
-    box.hide();
-    setStatus('콩고물 톡 디버그 로그를 접었습니다.');
-    return '';
-  }
-  return showKonggomulDebugDump();
-}
-
-async function copyKonggomulDebugDump() {
-  const dump = showKonggomulDebugDump();
-  try {
-    await copyTextToClipboard(dump);
-    setStatus('콩고물 톡 디버그 정보를 복사했습니다.');
-  } catch (e) {
-    console.warn('[Konggomul] debug copy failed', e);
-    setStatus('디버그 정보 복사에 실패했습니다. 아래 텍스트를 직접 복사해 주세요.');
-  }
-}
-
-function clearKonggomulDebugDump() {
-  konggomulDebugLog.length = 0;
-  const out = $('#tua-debug-output');
-  if (out.length) out.val('');
-  setStatus('콩고물 톡 디버그 로그를 비웠습니다.');
-}
-
-
 function getEffectiveProfileMaxTokens(requestedMaxTokens, profile) {
   const requested = Math.max(100, Math.min(8000, Number(requestedMaxTokens || 1000)));
 
@@ -6782,14 +6647,8 @@ function renderSettings() {
       </div>
       <div class="tua-global-debug-box">
         <button type="button" id="tua-reset-character-rooms" class="menu_button tua-debug-settings-button"><i class="fa-solid fa-broom" aria-hidden="true"></i> <span>${uiHtml('settings.cleanup')}</span></button>
-        <button type="button" id="tua-show-debug" class="menu_button tua-debug-settings-button"><i class="fa-solid fa-bug" aria-hidden="true"></i> <span>${uiHtml('settings.debug')}</span></button>
-        <div id="tua-debug-panel" class="tua-settings-debug-panel" style="display:none;">
-          <div class="tua-debug-actions">
-            <button type="button" id="tua-copy-debug" class="menu_button">${uiHtml('settings.copyLog')}</button>
-            <button type="button" id="tua-clear-debug" class="menu_button">${uiHtml('settings.clearLog')}</button>
-          </div>
-          <textarea id="tua-debug-output" readonly rows="8" placeholder="${uiHtml('settings.debugPlaceholder')}"></textarea>
-        </div>
+        <div id="tua-debug-panel"></div>
+      </div>
       </div>
       </div>
     </div>
@@ -6804,9 +6663,7 @@ function renderSettings() {
   $('#tua-display-position').on('change', readDisplayPositionUI);
   $('#tua-display-mode').on('change', readDockModeUI);
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
-  $('#tua-show-debug').on('click', toggleKonggomulDebugDump);
-  $('#tua-copy-debug').on('click', copyKonggomulDebugDump);
-  $('#tua-clear-debug').on('click', clearKonggomulDebugDump);
+  typeof mountSlothDebugPanel !== "undefined" && mountSlothDebugPanel(document.getElementById('tua-debug-panel'), slothDebug);
 }
 
 function hydrateDockModeUI(settings = getSettings()) {
