@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const source=fs.readFileSync(new URL('./index.js',import.meta.url),'utf8');
-const manifest=JSON.parse(fs.readFileSync(new URL('./manifest.json',import.meta.url),'utf8'));
+const source=fs.readFileSync(new URL('../index.js',import.meta.url),'utf8');
+const manifest=JSON.parse(fs.readFileSync(new URL('../manifest.json',import.meta.url),'utf8'));
 const en=JSON.parse(source.match(/const UI_ENGLISH = Object\.freeze\((\{[\s\S]*?\n\})\);/)[1]);
 const dictionaries=Object.fromEntries(Object.entries(manifest.i18n).map(([locale,file])=>
-  [locale,JSON.parse(fs.readFileSync(new URL('./'+file,import.meta.url),'utf8'))]));
+  [locale,JSON.parse(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'))]));
 const locales=['en-us',...Object.keys(dictionaries),'fr-fr'];
 const placeholders=text=>(text.match(/\{\d+\}/g)||[]).sort();
 const start=source.indexOf('const UI_ENGLISH = Object.freeze(');

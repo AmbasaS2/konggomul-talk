@@ -4,12 +4,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-const storage = readFileSync(new URL('./room-storage.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+const storage = readFileSync(new URL('../room-storage.js', import.meta.url), 'utf8');
 const clone = x => JSON.parse(JSON.stringify(x));
 
 test('the backup metadata version matches the installed manifest', () => {
-  const manifest = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
   assert.equal(source.match(/^const EXTENSION_VERSION = '([^']+)';$/m)?.[1], manifest.version);
 });
 function extract(name) {

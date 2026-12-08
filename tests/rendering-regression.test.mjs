@@ -9,8 +9,8 @@ import { spawnSync } from 'node:child_process';
 // Chromium with a real jQuery DOM. No live ST data or provider requests.
 // KONGGOMUL_TEST_CHROME=/path/to/chrome KONGGOMUL_TEST_JQUERY=/path/to/jquery.js
 // node --test rendering-regression.test.mjs
-const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-const stylesheet = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+const stylesheet = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 const chrome = process.env.KONGGOMUL_TEST_CHROME;
 const jquery = process.env.KONGGOMUL_TEST_JQUERY;
 const extract = name => {
@@ -797,7 +797,7 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
     const settingsStart=source.indexOf('<div id="tua-in-panel-settings" class="tua-in-panel-settings">');
     const settingsEnd=source.indexOf('<div id="tua-messages" class="tua-messages">',settingsStart);
     assert.ok(settingsStart>=0 && settingsEnd>settingsStart);
-    const locale=JSON.parse(fs.readFileSync(new URL('./i18n/ko-kr.json',import.meta.url),'utf8'));
+    const locale=JSON.parse(fs.readFileSync(new URL('../i18n/ko-kr.json',import.meta.url),'utf8'));
     const settingsMarkup=source.slice(settingsStart,settingsEnd).replace(/\$\{uiHtml\('([^']+)'\)\}/g,(_,key)=>String(locale['konggomul.'+key]||key).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'));
 
     const html='<!doctype html><meta charset="utf-8"><style>#tua-messages{height:140px;overflow:auto}.tua-msg{min-height:30px}</style>'+

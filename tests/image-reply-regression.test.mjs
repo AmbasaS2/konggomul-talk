@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { performance } from 'node:perf_hooks';
 
 // Exercise the exact function in index.js without booting SillyTavern.
-const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 const functionStart = source.indexOf('function isImageOrFileOnlyReply(text) {');
 const functionEnd = source.indexOf('\nfunction textOnlyTail(', functionStart);
 assert.ok(functionStart >= 0 && functionEnd > functionStart, 'image-reply predicate must exist');

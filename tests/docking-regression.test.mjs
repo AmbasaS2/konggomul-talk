@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 
 function extract(name) {
   const start = source.indexOf('function ' + name + '(');
@@ -205,7 +205,7 @@ test('normal mobile docking respects host height; only obstructed text editing t
 });
 
 test('dock CSS has no unconditional host height override', () => {
-  const css = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css, /#sheld\.tua-dock-host\s*\{/);
   assert.match(css, /#sheld\.tua-dock-host\[style\*="--tua-dock-viewport:"\]\s*\{\s*max-height: var\(--tua-dock-viewport\) !important;/);
 });

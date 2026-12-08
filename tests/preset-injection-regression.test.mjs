@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 // Test the real request-construction code with an isolated SillyTavern context.
 // No provider requests, preset switching, or writes to RP data.
-const source = fs.readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+const source = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 const extract = (start, end) => {
   const a = source.indexOf(start);
   const b = source.indexOf(end, a + start.length);

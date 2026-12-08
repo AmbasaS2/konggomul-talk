@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
-import { GROUP_MEMORY_DEFAULT, GROUP_OUTPUT_DEFAULT } from './group-talk.js';
+import { GROUP_MEMORY_DEFAULT, GROUP_OUTPUT_DEFAULT } from '../group-talk.js';
 
-const source = (await fs.readFile(new URL('./index.js', import.meta.url), 'utf8'))
+const source = (await fs.readFile(new URL('../index.js', import.meta.url), 'utf8'))
   .replace(/^import .*;\r?$/gm, '')
   .replace(/^export /gm, '');
 
