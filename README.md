@@ -481,6 +481,12 @@ Group Talk generates the contributions of several characters in one API request.
 
 ---
 
+### Debug logs
+
+Open **Debug logs** at the bottom of extension settings if something goes wrong.
+Use the filter or refresh the list, then copy the full log.
+Only recent diagnostic events are held in memory. Chat text, prompts and API keys are not included.
+
 <a name="korean"></a>
 
 # 🐕 콩고물 톡
@@ -982,3 +988,9 @@ AI 답변 언어는 한국어, 영어, 영한 병기 또는 자동(실리태번 
 Copyright © 2026 AmbasaS2\
 Licensed under the GNU Affero General Public License v3.0.\
 [Full license text](LICENSE)
+
+### 디버그 로그
+
+확장 설정 맨 아래에 있는 **디버그 로그**를 열어주세요.
+일반, 경고, 오류를 구분해서 볼 수 있고 로그 복사로 전체 기록을 보낼 수 있어요.
+최근 기록만 메모리에 남기며 대화 원문, 프롬프트, API 키는 포함하지 않아요.

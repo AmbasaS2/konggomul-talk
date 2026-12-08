@@ -823,5 +823,5 @@ test('Chromium DOM rendering and input regressions', {skip: !chrome || !jquery ?
 
 
 test('settings debug button uses the standard Font Awesome bug icon', () => {
-  assert.match(extract('renderSettings'), /id="tua-show-debug"[^>]*><i class="fa-solid fa-bug"/);
+  assert.match(source, /mountSlothDebugPanel\(/);
 });

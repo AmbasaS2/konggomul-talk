@@ -17,7 +17,7 @@ let lifecycleEnabled=true, cleanInProgress=false, lifecycleEpoch=0, profileRefre
 ` + extract('function normalizeConnectionProfile(', 'async function getConnectionManagerRequestService()') +
 extract('function normalizeCmProfile(', 'function resolveConnectionProfileName(') +
 source.slice(source.indexOf('function applyConnectionProfileSnapshot('), resolveEnd) +
-'\n' + extract('async function refreshProfiles(options = {}) {','const DEBUG_LOG_LIMIT') +
+'\n' + extract('async function refreshProfiles(options = {}) {','function addDebugLog(') +
 extract('function renderProfileOptions(options = {}) {','function readPanelSettingsUI()') +
 '\nreturn {refreshProfiles,refreshProfileOptionsOnAccess,resolveSelectedConnectionProfileFresh,applyConnectionProfileSnapshot};');
 function harness() {
