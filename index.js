@@ -1006,7 +1006,7 @@ function bindLegacyCharacterKeys() {
   const characters = Object.values(ctx().characters || {}).filter(Boolean);
   if (!characters.length) return;
   const store = getServerRoomStore();
-  const known = new Set([...Object.keys(store), ...Object.keys(settings.roomVoiceNotes || {}),
+  const known = new Set([...(roomFileIndex?.keys || []), ...Object.keys(store), ...Object.keys(settings.roomVoiceNotes || {}),
     ...Object.keys(settings.guestVoiceNotes || {}), ...(settings.guestRecentCharacters || [])]);
   for (const room of store[GUEST_ROOM_STORE_KEY]?.rooms || []) if (room.guestCharacterKey) known.add(room.guestCharacterKey);
   for (const room of store[GROUP_ROOM_STORE_KEY]?.rooms || []) {
@@ -1031,7 +1031,7 @@ function bindLegacyCharacterKeys() {
     let raw = candidates.size === 1 ? [...candidates.keys()][0] : null;
     const label = roomFileIndex?.labels?.[key];
     if (raw !== null && raw !== key && label && label !== key && label !== key.replace(/\.[^.]+$/, '') && label !== candidates.get(raw)) raw = null;
-    if (raw !== null && Object.hasOwn(store, 'avatar:' + raw)) raw = null;
+    if (raw !== null && (Object.hasOwn(store, 'avatar:' + raw) || roomFileIndex?.keys?.includes('avatar:' + raw))) raw = null;
     Object.defineProperty(claims, key, { value: raw, enumerable: true, configurable: true, writable: true });
     changed = true;
     ambiguous ||= raw === null;
@@ -1099,7 +1099,7 @@ function getStoredCharacterRoomEntries() {
     installedByKey.get(key).add(name);
   }
 
-  return Object.keys(store).filter(key => !isSharedRoomStore(key)).map(key => {
+  return [...new Set([...(roomFileIndex?.keys || []), ...Object.keys(store)])].filter(key => !isSharedRoomStore(key)).map(key => {
     const installedNames = installedByKey.get(key);
     const matched = !!installedNames?.size;
     const names = matched ? [...installedNames].sort((a, b) => a.localeCompare(b, 'ko')) : [];
@@ -1227,9 +1227,13 @@ async function initializeRoomFileStorage(epoch = lifecycleEpoch) {
   const cache = {};
   const revisions = {};
   const context = ctx();
-  // Read a few independent owners at a time; keep validation ahead of enabling room access.
-  for (let offset = 0; offset < index.keys.length; offset += 4) {
-    const keys = index.keys.slice(offset, offset + 4);
+  // A completed store needs only the two shared lists; loadRooms reads the
+  // selected character after resolving ownership from the index. All-owner
+  // verification remains required while migrating an existing settings copy.
+  const initialOwners = completedMigration && !Object.keys(legacy).length
+    ? index.keys.filter(isSharedRoomStore) : index.keys;
+  for (let offset = 0; offset < initialOwners.length; offset += 4) {
+    const keys = initialOwners.slice(offset, offset + 4);
     const snapshots = await Promise.all(keys.map(key => readRoomSnapshot(key, context)));
     if (cleanInProgress || epoch !== lifecycleEpoch || !lifecycleEnabled) return false;
     for (const [i, key] of keys.entries()) {
@@ -1261,6 +1265,29 @@ async function initializeRoomFileStorage(epoch = lifecycleEpoch) {
     saveSettings();
   }
   return true;
+}
+
+// Caller holds the existing storage lane. Never replace a loaded revision
+// (including unsaved snapshots) merely because another room is opened.
+async function loadRoomOwnerSnapshot(key, epoch = lifecycleEpoch) {
+  if (!roomFilesReady || !roomFileIndex?.keys?.includes(key) || Object.hasOwn(roomFileStoreCache, key)) return true;
+  const stored = await readRoomSnapshot(key, ctx());
+  if (!lifecycleEnabled || cleanInProgress || epoch !== lifecycleEpoch || !roomFilesReady) return false;
+  if (!stored) throw Error('Missing Konggomul room file: ' + key);
+  roomFileStoreCache[key] = stored.data;
+  roomFileRevisions[key] = {revision: stored.revision, writeId: stored.writeId};
+  return true;
+}
+
+function ensureRoomOwnerLoaded(key, epoch = lifecycleEpoch) {
+  if (!roomFilesReady || !roomFileIndex?.keys?.includes(key) || Object.hasOwn(roomFileStoreCache, key)) return Promise.resolve(true);
+  return withRoomStorageLock(() => loadRoomOwnerSnapshot(key, epoch));
+}
+
+function ensureGuestVoiceNoteOwner(room, epoch = lifecycleEpoch) {
+  const key = room?.guestCharacterKey;
+  return key && getRoomMode(room) === 'guestOoc' && typeof getSettings().guestVoiceNotes[key] !== 'string'
+    ? ensureRoomOwnerLoaded(key, epoch) : Promise.resolve(true);
 }
 
 function getMessageUpdatedAt(msg) {
@@ -1649,6 +1676,7 @@ async function persistRoomSnapshot(charKey, data, saveEpoch = persistenceEpoch) 
     if (cleanInProgress || saveEpoch !== persistenceEpoch) return snapshot;
     if (roomFilesReady && roomFileStoreCache) {
       try {
+        if (!await loadRoomOwnerSnapshot(charKey, lifecycleEpoch) || cleanInProgress || saveEpoch !== persistenceEpoch) return snapshot;
         const prior = roomFileRevisions[charKey];
         roomFileRevisions[charKey] = await writeRoomSnapshot(charKey, snapshot, prior?.revision || 0, ctx(), getRoomOwnerLabel(charKey), prior?.writeId || '');
         roomFileStoreCache[charKey] = JSON.parse(JSON.stringify(snapshot));
@@ -1700,12 +1728,11 @@ async function loadRooms({ expectedLifecycleEpoch = lifecycleEpoch, storageKey =
   await roomSaveQueue.catch(() => undefined);
   const charKey = storageKey || getCharKey();
   const isGuestStore = isSharedRoomStore(charKey);
-  const store = getServerRoomStore();
-  const serverData = store[charKey] || null;
   const contextValid = () => lifecycleEnabled && !cleanInProgress
     && expectedLifecycleEpoch === lifecycleEpoch && loadSequence === roomLoadSequence
     && (isGuestStore || getCharKey() === charKey);
-  if (!contextValid()) return false;
+  if (!contextValid() || !await ensureRoomOwnerLoaded(charKey, expectedLifecycleEpoch) || !contextValid()) return false;
+  const serverData = getServerRoomStore()[charKey] || null;
   const previousRoomId = roomStateCharKey === charKey ? activeRoomId : null;
   transientDefaultRoomId = null;
   roomState = normalizeStoredRoomState(serverData);
@@ -1726,6 +1753,8 @@ async function loadRooms({ expectedLifecycleEpoch = lifecycleEpoch, storageKey =
   }
   activeRoomId = [selectedRoomId, previousRoomId].find(id => id && roomState.rooms.some(room => room.id === id))
     || getMostRecentRoomId(roomState) || null;
+  if (isGuestStore && !await ensureGuestVoiceNoteOwner(roomState.rooms.find(room => room.id === activeRoomId), expectedLifecycleEpoch)) return false;
+  if (!contextValid() || roomStateCharKey !== charKey) return false;
   if (shouldPersist) await persistRoomSnapshot(charKey, JSON.parse(JSON.stringify(roomState)));
   if (!contextValid() || roomStateCharKey !== charKey) return false;
   if (!skipRender && roomState.rooms.length) {
@@ -4236,7 +4265,7 @@ async function createGuestOocRoom(characterKey) {
   if (!selected) throw uiError('dialog.missingGuest');
   if (generationInFlight) await cancelCurrentGeneration({ persist: true, render: false, announce: false });
   const loaded = await loadRooms({ storageKey: GUEST_ROOM_STORE_KEY, skipRender: true });
-  if (!loaded) throw uiError('dialog.guestStoreFailed');
+  if (!loaded || !await ensureGuestVoiceNoteOwner({mode:'guestOoc',guestCharacterKey:selected.key})) throw uiError('dialog.guestStoreFailed');
   const room = createRoom(false, 'guestOoc', false);
   room.guestCharacterKey = selected.key;
   room.guestCharacterName = selected.name;
@@ -4487,8 +4516,9 @@ function setPanelCollapsed(collapsed) {
   }
 }
 
-function exportCurrentCharacterRooms(ownerKey = getCharKey()) {
+async function exportCurrentCharacterRooms(ownerKey = getCharKey()) {
   try {
+    if (!await ensureRoomOwnerLoaded(ownerKey)) return;
     const payload = {
       app: 'Konggomul Talk',
       version: EXTENSION_VERSION,
@@ -4769,6 +4799,16 @@ async function deleteStoredRoomOwners(ownerKeys) {
   await flushVoiceNoteSave();
   await roomSaveQueue;
   if (cleanInProgress || !lifecycleEnabled || !roomFilesReady || generationInFlight || groupStartPending || ordinaryStartPending || unsavedRoomOwners.size) {
+    throw uiError('dialog.cleanupBusy');
+  }
+  const epoch = lifecycleEpoch;
+  const selected = [...new Set(ownerKeys)];
+  const mainKey = getCharKey();
+  if (selected.includes(roomStateCharKey) && !selected.includes(mainKey)) selected.push(mainKey);
+  for (const key of selected) {
+    if (!await ensureRoomOwnerLoaded(key, epoch)) throw uiError('dialog.cleanupUnavailable');
+  }
+  if (cleanInProgress || !lifecycleEnabled || epoch !== lifecycleEpoch || generationInFlight || groupStartPending || ordinaryStartPending || unsavedRoomOwners.size) {
     throw uiError('dialog.cleanupBusy');
   }
   // Block local UI edits while the reset transaction is in progress. Do not
@@ -5084,8 +5124,12 @@ async function runBulkConversationCleanup(scope) {
     return;
   }
   await roomSaveQueue;
-  const store = getServerRoomStore();
   const keys = [...roomFileIndex.keys];
+  const epoch = lifecycleEpoch;
+  for (const key of keys) {
+    if (!await ensureRoomOwnerLoaded(key, epoch)) return;
+  }
+  const store = getServerRoomStore();
   if (!keys.length) {
     alert(uiText('dialog.noResetData'));
     return;
@@ -5214,7 +5258,7 @@ async function openStoredCharacterRoomResetPopup() {
   if (result !== POPUP_RESULT.AFFIRMATIVE) return;
 
   const selectedKey = String(select.value || '');
-  if (!selectedKey || !Object.hasOwn(getServerRoomStore(), selectedKey)) {
+  if (!selectedKey || !(roomFileIndex?.keys?.includes(selectedKey) || Object.hasOwn(getServerRoomStore(), selectedKey))) {
     alert(uiText('dialog.resetMissing'));
     return;
   }
@@ -7332,6 +7376,7 @@ async function openSelectedRoom(ownerKey, id) {
     renderHome(); return false;
   }
   const selected = getActiveRoom();
+  if (!await ensureGuestVoiceNoteOwner(selected) || roomStateCharKey !== ownerKey || getActiveRoom()?.id !== id) return false;
   rememberLastActiveRoom();
   if (getRoomMode(selected) === 'guestOoc' && selected.guestCharacterKey) rememberRecentGuest(selected.guestCharacterKey);
   closeRoomList(); closeModePicker();
@@ -7827,7 +7872,7 @@ function bindRuntimeEvents() {
         const needsOwnerSwitch = roomStateCharKey !== owner
           && (homeVisible ? !generationInFlight : !isSharedRoomStore(roomStateCharKey));
         if (needsOwnerSwitch) await loadRooms({ expectedLifecycleEpoch: eventEpoch, storageKey: owner });
-        else renderAll();
+        else if (await ensureRoomOwnerLoaded(owner, eventEpoch) && eventEpoch === lifecycleEpoch && owner === getCharKey()) renderAll();
       } catch (error) {
         console.warn('[Konggomul] CHAT_CHANGED handler failed', error);
       }
@@ -7933,9 +7978,8 @@ function cancelPendingInitialization() {
   }
 }
 
-// Delay the original, all-owner verified storage preparation until room access.
-// Do not substitute partial caches: reset counts, legacy identity claims, and
-// revision checks depend on the complete snapshot set.
+// Prepare only visible owner stores on ordinary access. The index retains
+// other identities; explicit cleanup loads requested snapshots before counting or deleting.
 async function prepareRoomAccess(epoch = lifecycleEpoch) {
   const current = () => runtimeActive && lifecycleEnabled && !cleanInProgress && epoch === lifecycleEpoch;
   if (!current()) return false;
@@ -7980,7 +8024,7 @@ async function openPanelWhenReady({ expand = false, persistPreference = true } =
       if (!await loadRooms({ expectedLifecycleEpoch: epoch, storageKey: owner, skipRender: true }) || !current()) return false;
       panelRenderPending = true;
       homeRenderPending = true;
-    }
+    } else if (!await ensureRoomOwnerLoaded(owner, epoch) || !current() || owner !== getCharKey()) return false;
     if (expand) setPanelCollapsed(false);
     setPanelVisible(true, { persistPreference });
     return true;
