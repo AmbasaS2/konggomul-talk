@@ -31,7 +31,7 @@ async function until(predicate) {
 test('queued writes never replace newer live room state', async () => {
   const f = fixture(['persistRoomSnapshot'], [
     "let roomState = {rooms:[{id:'r', title:'old', pinned:false, messages:['x']}]};",
-    "let cleanInProgress=false,persistenceEpoch=1,roomFilesReady=true,roomFileStoreCache={},roomFileRevisions={},roomSaveQueue=Promise.resolve();",
+    "let cleanInProgress=false,persistenceEpoch=1,lifecycleEpoch=1,roomFilesReady=true,roomFileStoreCache={},roomFileRevisions={},roomSaveQueue=Promise.resolve();const loadRoomOwnerSnapshot=async()=>true;",
     "let roomFileIndex={keys:['avatar:A'],labels:{'avatar:A':'A'}};const unsavedRoomOwners=new Set();",
     "const isSharedRoomStore=()=>false,normalizeStoredRoomState=x=>x,ctx=()=>({}),getRoomOwnerLabel=()=> 'A',withRoomStorageLock=fn=>fn();",
     "const writes=[];function writeRoomSnapshot(key,data,rev,c,label,writeId){return new Promise(resolve=>writes.push({data,rev,writeId,resolve}));}",
@@ -286,7 +286,7 @@ test('room storage is deferred until first actual access and prepared only once 
     "let runtimeActive=false,lifecycleEnabled=true,cleanInProgress=false,lifecycleEpoch=1,initialized=false,initPromise=null,roomAccessPromise=null,preparedRoomAccessEpoch=-1;",
     "let roomStateCharKey=null,homeVisible=true,panelRenderPending=true,homeRenderPending=true,resumedRoomResetCount=0,generationInFlight=false,ordinaryStartPending=false,groupStartPending=false,owner='A';",
     "const settings={enabled:true,openOnStart:false,collapsed:false,displayPosition:'floating'};const calls=[];const getSettings=()=>settings,getCharKey=()=>owner,isSharedRoomStore=k=>k==='guest';",
-    "const renderSettings=()=>calls.push('settings'),ensureLauncher=()=>true,withRoomStorageLock=fn=>fn(),initializeRoomFileStorage=async()=>{calls.push('files');return true;},bindLegacyCharacterKeys=()=>calls.push('keys'),attemptAutomaticLegacyCleanup=async()=>calls.push('cleanup');",
+    "const renderSettings=()=>calls.push('settings'),ensureLauncher=()=>true,withRoomStorageLock=fn=>fn(),initializeRoomFileStorage=async()=>{calls.push('files');return true;},bindLegacyCharacterKeys=()=>calls.push('keys'),attemptAutomaticLegacyCleanup=async()=>calls.push('cleanup'),ensureRoomOwnerLoaded=async()=>true;",
     "const loadRooms=async({storageKey=owner}={})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);return true;},setPanelVisible=()=>calls.push('show'),setPanelCollapsed=v=>{settings.collapsed=v;},alert=()=>{},uiText=k=>k,uiErrorDetail=e=>String(e);",
   ].join('\n'),'{init,prepareRoomAccess,openPanelWhenReady,settings,calls,setOwner:v=>owner=v,nextEpoch:()=>{lifecycleEpoch++;initialized=false;},setShared:()=>{roomStateCharKey="guest";homeVisible=false;}}');
   await f.init();assert.deepEqual(f.calls,['settings']);
@@ -305,10 +305,24 @@ test('closed or minimized room defers owner normalization, without skipping gene
     "let chatChangedHandler=null,characterEditedHandler=null,eventHandlersBound=false,runtimeActive=true,lifecycleEnabled=true,cleanInProgress=false,panelEl={},lifecycleEpoch=1;",
     "let generationInFlight=false,ordinaryStartPending=false,groupStartPending=false,activeGenerationTask={},roomStateCharKey='A',homeVisible=true,owner='B',visible=false,panelRenderPending=false,homeRenderPending=false;",
     "const handlers={},calls=[];const ctx=()=>({eventSource:{on:(name,fn)=>handlers[name]=fn},event_types:{CHAT_CHANGED:'chat',CHARACTER_EDITED:'edited'}});",
-    "const canRenderPanel=()=>visible,getCharKey=()=>owner,isSharedRoomStore=()=>false,isGenerationStorageContextCurrent=()=>false,cancelCurrentGeneration=async()=>{generationInFlight=false;calls.push('cancel');},loadRooms=async({storageKey})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);},renderAll=()=>calls.push('render');",
+    "const canRenderPanel=()=>visible,getCharKey=()=>owner,isSharedRoomStore=()=>false,isGenerationStorageContextCurrent=()=>false,cancelCurrentGeneration=async()=>{generationInFlight=false;calls.push('cancel');},loadRooms=async({storageKey})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);},renderAll=()=>calls.push('render'),ensureRoomOwnerLoaded=async()=>true;",
   ].join('\n'),'{bindRuntimeEvents,handlers,calls,setVisible:v=>visible=v,setGenerating:v=>generationInFlight=v,state:()=>({roomStateCharKey,panelRenderPending,homeRenderPending})}');
   f.bindRuntimeEvents();await f.handlers.chat();assert.deepEqual(f.calls,[]);
   assert.deepEqual(f.state(),{roomStateCharKey:'A',panelRenderPending:true,homeRenderPending:true});
   f.setGenerating(true);await f.handlers.chat();assert.deepEqual(f.calls,['cancel']);
   f.setVisible(true);await f.handlers.chat();assert.deepEqual(f.calls,['cancel','load:B']);
+});
+
+
+test('indexed owner files load once on demand and never overwrite a cached snapshot',async()=>{
+  const f=fixture(['loadRoomOwnerSnapshot','ensureRoomOwnerLoaded'],[
+    "let lifecycleEnabled=true,cleanInProgress=false,lifecycleEpoch=1,roomFilesReady=true,roomFileIndex={keys:['A','B','guest']},roomFileStoreCache={},roomFileRevisions={};",
+    "const reads=[],ctx=()=>({}),withRoomStorageLock=fn=>fn(),readRoomSnapshot=async key=>{reads.push(key);return {revision:1,writeId:key,data:{rooms:[{id:key}]}};};"
+  ].join('\n'),'{ensureRoomOwnerLoaded,reads,cache:()=>roomFileStoreCache}');
+  await f.ensureRoomOwnerLoaded('A');await f.ensureRoomOwnerLoaded('A');
+  assert.deepEqual(f.reads,['A']);assert.deepEqual(Object.keys(f.cache()),['A']);
+  await f.ensureRoomOwnerLoaded('missing');assert.deepEqual(f.reads,['A']);
+  await f.ensureRoomOwnerLoaded('B');assert.deepEqual(f.reads,['A','B']);
+  assert.deepEqual(Object.keys(f.cache()),['A','B']);
+  assert.match(source,/initialOwners = completedMigration && !Object.keys\(legacy\).length/);
 });
