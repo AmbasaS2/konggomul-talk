@@ -1456,7 +1456,9 @@ function isAssistantIntroMessage(msg) {
   if (!msg || msg.role === 'user' || msg.loading || msg.error) return false;
   const text = String(msg.content || '').trim();
   const id = String(msg.id || '');
-  return isKongtalkIntroContent(text) && (id.startsWith('msg_intro_') || id.startsWith('msg_default_intro_') || id.startsWith('msg_theme_intro_') || !id);
+  // Ordinary replies cannot be generated intro rows. Avoid resolving the
+  // current theme (and custom CSS) for every message in a loaded conversation.
+  return (id.startsWith('msg_intro_') || id.startsWith('msg_default_intro_') || id.startsWith('msg_theme_intro_') || !id) && isKongtalkIntroContent(text);
 }
 
 function normalizeKongtalkIntro(room, options = {}) {
@@ -1739,18 +1741,20 @@ async function loadRooms({ expectedLifecycleEpoch = lifecycleEpoch, storageKey =
   roomState = normalizeStoredRoomState(serverData);
   roomStateCharKey = charKey;
   if (!serverData) roomState.voiceNote = String(getSettings().roomVoiceNotes[charKey] || '');
-  let shouldPersist = !!serverData && roomStateFingerprint(roomState) !== roomStateFingerprint(serverData);
+  let shouldPersist = false;
   if (!roomState.rooms.length && !isGuestStore) {
     resetToDefaultKongtalkRoom('load-no-rooms');
     // A default empty room is UI state, not a file to leave behind on disk.
-    shouldPersist = false;
   } else {
     const beforeNormalize = roomStateFingerprint(roomState);
+    shouldPersist = !!serverData && beforeNormalize !== roomStateFingerprint(serverData);
     roomState.rooms.forEach(room => {
       normalizeKongtalkIntro(room, { ensureIntro: false });
       pruneOrphanGenerationPlaceholders(room);
     });
-    if (roomStateFingerprint(roomState) !== beforeNormalize) shouldPersist = true;
+    // Reuse the pre-cleanup fingerprint and skip the last comparison only
+    // when persistence is already required. Both cleanup steps always run.
+    if (!shouldPersist && roomStateFingerprint(roomState) !== beforeNormalize) shouldPersist = true;
   }
   activeRoomId = [selectedRoomId, previousRoomId].find(id => id && roomState.rooms.some(room => room.id === id))
     || getMostRecentRoomId(roomState) || null;
