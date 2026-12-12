@@ -1456,7 +1456,9 @@ function isAssistantIntroMessage(msg) {
   if (!msg || msg.role === 'user' || msg.loading || msg.error) return false;
   const text = String(msg.content || '').trim();
   const id = String(msg.id || '');
-  return isKongtalkIntroContent(text) && (id.startsWith('msg_intro_') || id.startsWith('msg_default_intro_') || id.startsWith('msg_theme_intro_') || !id);
+  // Ordinary replies cannot be generated intro rows. Avoid resolving the
+  // current theme (and custom CSS) for every message in a loaded conversation.
+  return (id.startsWith('msg_intro_') || id.startsWith('msg_default_intro_') || id.startsWith('msg_theme_intro_') || !id) && isKongtalkIntroContent(text);
 }
 
 function normalizeKongtalkIntro(room, options = {}) {
