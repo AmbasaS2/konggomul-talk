@@ -179,6 +179,7 @@
   "konggomul.dialog.cleanupPaused": "ファイル削除中に初期化が中断されました。再読み込みすると残りの削除を続行します。ここで再度初期化しないでください。エラー: {0}",
   "konggomul.dialog.cleanupResumed": "再読み込み後、前回の初期化で残っていた{0}件の保存領域のファイル削除を完了しました。",
   "konggomul.dialog.cleanupResumeFailed": "中断された初期化を完了できませんでした。残りのファイル削除が終わるまで新たな初期化はできません。エラー: {0}",
+  "konggomul.dialog.storagePreparing": "会話を読み込んでいます…",
   "konggomul.dialog.storageInitFailed": "Konggomulの会話ファイルを確認できませんでした。ブラウザーのコンソールを確認してください。エラー: {0}",
   "konggomul.dialog.resetMainConfirm": "このキャラのすべての会話履歴を初期化しますか？",
   "konggomul.dialog.noResetData": "初期化できる保存データがありません。",

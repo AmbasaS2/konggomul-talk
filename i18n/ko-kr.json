@@ -179,6 +179,7 @@
   "konggomul.dialog.cleanupPaused": "초기화가 파일 삭제 도중 중단됐습니다. 새로고침하면 남은 삭제를 이어서 처리합니다. 여기서 다시 초기화하지 마세요. 오류: {0}",
   "konggomul.dialog.cleanupResumed": "새로고침 후 이전 초기화에서 남아 있던 저장 영역 {0}개의 파일 삭제를 완료했습니다.",
   "konggomul.dialog.cleanupResumeFailed": "이전에 중단된 초기화를 마무리하지 못했습니다. 남은 파일 삭제가 완료되기 전에는 새 초기화를 진행할 수 없습니다. 오류: {0}",
+  "konggomul.dialog.storagePreparing": "대화를 불러오는 중…",
   "konggomul.dialog.storageInitFailed": "콩고물톡 대화 파일의 상태를 확인하지 못했습니다. 브라우저 콘솔에서 오류를 확인해 주세요. 오류: {0}",
   "konggomul.dialog.resetMainConfirm": "현재 캐릭터의 모든 대화 내역을 초기화하시겠습니까?",
   "konggomul.dialog.noResetData": "초기화할 콩고물 톡 저장 데이터가 없습니다.",

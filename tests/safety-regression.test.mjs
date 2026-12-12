@@ -285,9 +285,10 @@ test('room storage is deferred until first actual access and prepared only once 
   const f = fixture(['init','prepareRoomAccess','openPanelWhenReady'], [
     "let runtimeActive=false,lifecycleEnabled=true,cleanInProgress=false,lifecycleEpoch=1,initialized=false,initPromise=null,roomAccessPromise=null,preparedRoomAccessEpoch=-1;",
     "let roomStateCharKey=null,homeVisible=true,panelRenderPending=true,homeRenderPending=true,resumedRoomResetCount=0,generationInFlight=false,ordinaryStartPending=false,groupStartPending=false,owner='A';",
+    "const panelEl={classList:{add(){},remove(){}}},ensurePanel=()=>{};",
     "const settings={enabled:true,openOnStart:false,collapsed:false,displayPosition:'floating'};const calls=[];const getSettings=()=>settings,getCharKey=()=>owner,isSharedRoomStore=k=>k==='guest';",
     "const renderSettings=()=>calls.push('settings'),ensureLauncher=()=>true,withRoomStorageLock=fn=>fn(),initializeRoomFileStorage=async()=>{calls.push('files');return true;},bindLegacyCharacterKeys=()=>calls.push('keys'),attemptAutomaticLegacyCleanup=async()=>calls.push('cleanup'),ensureRoomOwnerLoaded=async()=>true;",
-    "const loadRooms=async({storageKey=owner}={})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);return true;},setPanelVisible=()=>calls.push('show'),setPanelCollapsed=v=>{settings.collapsed=v;},alert=()=>{},uiText=k=>k,uiErrorDetail=e=>String(e);",
+    "const loadRooms=async({storageKey=owner}={})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);return true;},setPanelVisible=(show,opts={})=>{calls.push(show?(opts.persistPreference===false&&panelEl._tuaAccessRequest?'shell':'show'):'hide');if(!show)delete panelEl._tuaAccessRequest;},setPanelCollapsed=v=>{settings.collapsed=v;},alert=()=>{},uiText=k=>k,uiErrorDetail=e=>String(e);",
   ].join('\n'),'{init,prepareRoomAccess,openPanelWhenReady,settings,calls,setOwner:v=>owner=v,nextEpoch:()=>{lifecycleEpoch++;initialized=false;},setShared:()=>{roomStateCharKey="guest";homeVisible=false;}}');
   await f.init();assert.deepEqual(f.calls,['settings']);
   await Promise.all([f.prepareRoomAccess(),f.prepareRoomAccess()]);
@@ -325,4 +326,15 @@ test('indexed owner files load once on demand and never overwrite a cached snaps
   await f.ensureRoomOwnerLoaded('B');assert.deepEqual(f.reads,['A','B']);
   assert.deepEqual(Object.keys(f.cache()),['A','B']);
   assert.match(source,/initialOwners = completedMigration && !Object.keys\(legacy\).length/);
+});
+
+test('opening a room panel shows the shell before storage; close cannot reopen it',async()=>{
+  const f=fixture(['openPanelWhenReady'], [
+    "let lifecycleEpoch=1,runtimeActive=true,lifecycleEnabled=true,cleanInProgress=false,roomStateCharKey='A',homeVisible=true,generationInFlight=false,ordinaryStartPending=false,groupStartPending=false;",
+    "const calls=[],classes=new Set(),panelEl={classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};let finish;const ensurePanel=()=>{},setPanelCollapsed=()=>{},getCharKey=()=> 'A';",
+    "const prepareRoomAccess=()=>new Promise(r=>{calls.push('read');finish=r;}),ensureRoomOwnerLoaded=async()=>true,setPanelVisible=show=>{calls.push(show?'show':'hide');if(!show){delete panelEl._tuaAccessRequest;classes.delete('tua-access-pending');}},alert=()=>{},uiText=x=>x,uiErrorDetail=x=>x;",
+  ].join('\n'),'{openPanelWhenReady,calls,classes,close:()=>setPanelVisible(false),finish:()=>finish(true)}');
+  const pending=f.openPanelWhenReady();
+  assert.deepEqual(f.calls,['show','read']);assert.ok(f.classes.has('tua-access-pending'));
+  f.close();f.finish();assert.equal(await pending,false);assert.deepEqual(f.calls,['show','read','hide']);
 });

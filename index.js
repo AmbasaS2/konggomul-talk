@@ -273,6 +273,7 @@ const UI_ENGLISH = Object.freeze({
   "dialog.cleanupPaused": "Reset was interrupted after marking files for deletion. Reload SillyTavern to finish it; do not retry here. Error: {0}",
   "dialog.cleanupResumed": "Finished deleting the remaining files from the interrupted reset ({0} store(s)).",
   "dialog.cleanupResumeFailed": "Could not finish the interrupted reset. File deletion remains pending; no new reset can start. Error: {0}",
+  "dialog.storagePreparing": "Loading conversations…",
   "dialog.storageInitFailed": "Could not verify Konggomul conversation files. No reset was started. Check the browser console. Error: {0}",
   "dialog.resetMainConfirm": "Reset all conversations for the current character?",
   "dialog.noResetData": "No saved Konggomul Talk conversations to reset.",
@@ -3494,6 +3495,7 @@ function ensurePanel() {
         </div>
         <div id="tua-dock-resize" role="separator" aria-orientation="horizontal" aria-label="${uiHtml('dock.resize')}" tabindex="0" hidden></div>
       </div>
+      <div class="tua-access-status" role="status">${uiHtml('dialog.storagePreparing')} </div>
       <div class="tua-roombar-wrap">
         <div class="tua-roombar">
           <button type="button" id="tua-active-room-title" class="tua-active-room-title" title="${uiHtml('panel.openRooms')}" aria-controls="tua-room-list" aria-expanded="false"></button>
@@ -4496,6 +4498,10 @@ function markCollapsedUnreadReply() {
 }
 
 function setPanelCollapsed(collapsed) {
+  if (collapsed && panelEl) {
+    delete panelEl._tuaAccessRequest;
+    panelEl.classList.remove('tua-access-pending');
+  }
   if (collapsed && panelEl?.classList.contains('tua-docked')) {
     rememberDockScroll();
     closeRoomList();
@@ -5154,24 +5160,6 @@ async function runBulkConversationCleanup(scope) {
 }
 
 async function openConversationDataCleanupMenu() {
-  try {
-    if (!await prepareRoomAccess()) return;
-  } catch (error) {
-    alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
-    return;
-  }
-  if (unsavedRoomOwners.size) {
-    alert(uiText('dialog.storageWriteFailed', uiText('error.unsavedChanges')));
-    return;
-  }
-  if (!roomFilesReady || !roomFileIndex) {
-    alert(uiText(cleanInProgress ? 'dialog.cleanupPending' : 'dialog.cleanupUnavailable'));
-    return;
-  }
-  if (generationInFlight || groupStartPending) {
-    alert(uiText('dialog.cleanupBusy'));
-    return;
-  }
   const content = document.createElement('div');
   content.className = 'tua-cleanup-menu';
   const heading = document.createElement('strong');
@@ -5206,6 +5194,26 @@ async function openConversationDataCleanupMenu() {
   }
   content.append(heading, detail, choices);
   const result = await popup.show();
+  if (![POPUP_RESULT.CUSTOM2, POPUP_RESULT.CUSTOM3].includes(result)) return;
+  try {
+    if (!await prepareRoomAccess()) return;
+  } catch (error) {
+    alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
+    return;
+  }
+  if (unsavedRoomOwners.size) {
+    alert(uiText('dialog.storageWriteFailed', uiText('error.unsavedChanges')));
+    return;
+  }
+  if (!roomFilesReady || !roomFileIndex) {
+    alert(uiText(cleanInProgress ? 'dialog.cleanupPending' : 'dialog.cleanupUnavailable'));
+    return;
+  }
+  if (generationInFlight || groupStartPending) {
+    alert(uiText('dialog.cleanupBusy'));
+    return;
+  }
+
   try {
     if (result === POPUP_RESULT.CUSTOM2) await runBulkConversationCleanup('all');
     else if (result === POPUP_RESULT.CUSTOM3) await openStoredCharacterRoomResetPopup();
@@ -5296,7 +5304,8 @@ function renameActiveRoom() {
 }
 
 function canRenderPanel() {
-  return !!panelEl?.classList.contains('tua-visible') && !panelEl.classList.contains('tua-collapsed');
+  return !!panelEl?.classList.contains('tua-visible') && !panelEl.classList.contains('tua-collapsed') &&
+    !panelEl.classList.contains('tua-access-pending');
 }
 
 function canRenderMessages() {
@@ -5492,6 +5501,10 @@ function refreshDockPlacement() {
 
 function setPanelVisible(show, { persistPreference = true } = {}) {
   ensurePanel();
+  if (!show) {
+    delete panelEl._tuaAccessRequest;
+    panelEl.classList.remove('tua-access-pending');
+  }
   if (!show && panelEl.classList.contains('tua-docked')) {
     rememberDockScroll();
     closeRoomList();
@@ -8015,7 +8028,19 @@ async function prepareRoomAccess(epoch = lifecycleEpoch) {
 
 async function openPanelWhenReady({ expand = false, persistPreference = true } = {}) {
   const epoch = lifecycleEpoch;
-  const current = () => runtimeActive && lifecycleEnabled && !cleanInProgress && epoch === lifecycleEpoch;
+  const alive = () => runtimeActive && lifecycleEnabled && !cleanInProgress && epoch === lifecycleEpoch;
+  if (!alive()) return false;
+  ensurePanel();
+  const panel = panelEl, request = {};
+  if (panel._tuaAccessRequest) return false;
+  if (expand) setPanelCollapsed(false);
+  panel._tuaAccessRequest = request;
+  panel.classList.add('tua-access-pending');
+  const current = () => alive() && panelEl === panel && panel._tuaAccessRequest === request;
+  // Show a closeable shell, not stale room controls. Migration and any pending
+  // verified writes can finish safely without resurrecting a closed panel.
+  setPanelVisible(true, { persistPreference: false });
+  let ready = false;
   try {
     if (!await prepareRoomAccess(epoch) || !current()) return false;
     const owner = getCharKey();
@@ -8025,12 +8050,17 @@ async function openPanelWhenReady({ expand = false, persistPreference = true } =
       panelRenderPending = true;
       homeRenderPending = true;
     } else if (!await ensureRoomOwnerLoaded(owner, epoch) || !current() || owner !== getCharKey()) return false;
-    if (expand) setPanelCollapsed(false);
+    if (owner !== getCharKey()) return false;
+    ready = true;
+    delete panel._tuaAccessRequest;
+    panel.classList.remove('tua-access-pending');
     setPanelVisible(true, { persistPreference });
     return true;
   } catch (error) {
     if (current()) alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
     return false;
+  } finally {
+    if (!ready && current()) setPanelVisible(false, { persistPreference: false });
   }
 }
 

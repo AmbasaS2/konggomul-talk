@@ -5108,3 +5108,12 @@ body.tua-panel-resizing-body {
     align-items: end;
   }
 }
+
+/* Room access: never expose stale room controls during storage verification. */
+#tua-panel .tua-access-status { display: none; }
+#tua-panel.tua-access-pending .tua-access-status { display: block; flex: 1; padding: 12px; }
+#tua-panel.tua-access-pending .tua-window > :not(.tua-header):not(.tua-access-status),
+#tua-panel.tua-access-pending .tua-subtitle,
+#tua-panel.tua-access-pending .tua-dock-room-title,
+#tua-panel.tua-access-pending .tua-header button:not(#tua-close):not(#tua-collapse),
+#tua-panel.tua-access-pending #tua-dock-resize { display: none !important; }
