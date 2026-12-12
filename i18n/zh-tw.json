@@ -290,5 +290,6 @@
   "konggomul.error.importContextChanged": "角色或擴充功能狀態已變更，匯入已取消，未套用備份資料。",
   "konggomul.error.ambiguousLegacyOwner": "部分舊角色鍵的歸屬不明確。檔案已保留，未分配給任何角色。請從對話資料清理 > 依角色重設匯出，再手動復原。",
   "konggomul.error.unsavedDisableBackup": "未儲存的對話已保留在驗證過的復原檔案 {0} 中。請在重新整理前妥善保管。",
-  "konggomul.error.unsavedDisableFailed": "無法備份未儲存的對話。在同一頁面重新啟用可能復原，但重新整理可能導致遺失。"
+  "konggomul.error.unsavedDisableFailed": "無法備份未儲存的對話。在同一頁面重新啟用可能復原，但重新整理可能導致遺失。",
+  "konggomul.panel.loadingRooms": "正在載入對話…"
 }

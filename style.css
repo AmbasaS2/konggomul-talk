@@ -5108,3 +5108,9 @@ body.tua-panel-resizing-body {
     align-items: end;
   }
 }
+
+/* First-access storage preparation: the existing header remains operable. */
+#tua-panel .tua-open-status { display: none; padding: 12px; color: var(--tua-text, inherit); }
+#tua-panel[data-tua-opening]:not(.tua-collapsed) .tua-window > :not(.tua-header):not(.tua-open-status) { display: none !important; }
+#tua-panel[data-tua-opening]:not(.tua-collapsed) .tua-open-status { display: block !important; }
+#tua-panel[data-tua-opening] :is(.tua-dock-room-title, #tua-dock-menu, .tua-header-actions > :not(#tua-close):not(#tua-collapse)) { display: none !important; }

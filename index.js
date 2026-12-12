@@ -26,6 +26,7 @@ const UI_ENGLISH = Object.freeze({
   "app.short": "Kongtalk",
   "app.settings": "Konggomul Talk Settings",
   "app.settingsShort": "Settings",
+  "panel.loadingRooms": "Loading conversations…",
   "modePicker.subtitle": "How would you like to chat?",
   "modePicker.changeSubtitle": "Choose how to continue chatting.",
   "modePicker.general": "Everyday chat",
@@ -637,6 +638,7 @@ let persistenceEpoch = 0;
 let cleanInProgress = false;
 let initPromise = null;
 let roomAccessPromise = null;
+let panelOpenSequence = 0;
 let preparedRoomAccessEpoch = -1;
 let appReadyInitHandler = null;
 
@@ -3494,6 +3496,7 @@ function ensurePanel() {
         </div>
         <div id="tua-dock-resize" role="separator" aria-orientation="horizontal" aria-label="${uiHtml('dock.resize')}" tabindex="0" hidden></div>
       </div>
+      <div class="tua-open-status" role="status">${uiHtml('panel.loadingRooms')}</div>
       <div class="tua-roombar-wrap">
         <div class="tua-roombar">
           <button type="button" id="tua-active-room-title" class="tua-active-room-title" title="${uiHtml('panel.openRooms')}" aria-controls="tua-room-list" aria-expanded="false"></button>
@@ -5154,24 +5157,6 @@ async function runBulkConversationCleanup(scope) {
 }
 
 async function openConversationDataCleanupMenu() {
-  try {
-    if (!await prepareRoomAccess()) return;
-  } catch (error) {
-    alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
-    return;
-  }
-  if (unsavedRoomOwners.size) {
-    alert(uiText('dialog.storageWriteFailed', uiText('error.unsavedChanges')));
-    return;
-  }
-  if (!roomFilesReady || !roomFileIndex) {
-    alert(uiText(cleanInProgress ? 'dialog.cleanupPending' : 'dialog.cleanupUnavailable'));
-    return;
-  }
-  if (generationInFlight || groupStartPending) {
-    alert(uiText('dialog.cleanupBusy'));
-    return;
-  }
   const content = document.createElement('div');
   content.className = 'tua-cleanup-menu';
   const heading = document.createElement('strong');
@@ -5206,6 +5191,25 @@ async function openConversationDataCleanupMenu() {
   }
   content.append(heading, detail, choices);
   const result = await popup.show();
+  if (result !== POPUP_RESULT.CUSTOM2 && result !== POPUP_RESULT.CUSTOM3) return;
+  try {
+    if (!await prepareRoomAccess()) return;
+  } catch (error) {
+    alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
+    return;
+  }
+  if (unsavedRoomOwners.size) {
+    alert(uiText('dialog.storageWriteFailed', uiText('error.unsavedChanges')));
+    return;
+  }
+  if (!roomFilesReady || !roomFileIndex) {
+    alert(uiText(cleanInProgress ? 'dialog.cleanupPending' : 'dialog.cleanupUnavailable'));
+    return;
+  }
+  if (generationInFlight || groupStartPending) {
+    alert(uiText('dialog.cleanupBusy'));
+    return;
+  }
   try {
     if (result === POPUP_RESULT.CUSTOM2) await runBulkConversationCleanup('all');
     else if (result === POPUP_RESULT.CUSTOM3) await openStoredCharacterRoomResetPopup();
@@ -5296,7 +5300,7 @@ function renameActiveRoom() {
 }
 
 function canRenderPanel() {
-  return !!panelEl?.classList.contains('tua-visible') && !panelEl.classList.contains('tua-collapsed');
+  return !!panelEl?.classList.contains('tua-visible') && !panelEl.classList.contains('tua-collapsed') && !panelEl.dataset.tuaOpening;
 }
 
 function canRenderMessages() {
@@ -5492,6 +5496,7 @@ function refreshDockPlacement() {
 
 function setPanelVisible(show, { persistPreference = true } = {}) {
   ensurePanel();
+  if (!show) delete panelEl.dataset.tuaOpening;
   if (!show && panelEl.classList.contains('tua-docked')) {
     rememberDockScroll();
     closeRoomList();
@@ -8015,7 +8020,19 @@ async function prepareRoomAccess(epoch = lifecycleEpoch) {
 
 async function openPanelWhenReady({ expand = false, persistPreference = true } = {}) {
   const epoch = lifecycleEpoch;
-  const current = () => runtimeActive && lifecycleEnabled && !cleanInProgress && epoch === lifecycleEpoch;
+  if (!runtimeActive || !lifecycleEnabled || cleanInProgress) return false;
+  ensurePanel();
+  const panel = panelEl;
+  const ticket = String(++panelOpenSequence);
+  panel.dataset.tuaOpening = ticket;
+  panel.querySelector('.tua-open-status').textContent = uiText('panel.loadingRooms');
+  const current = () => runtimeActive && lifecycleEnabled && !cleanInProgress && epoch === lifecycleEpoch
+    && panelEl === panel && panel.dataset.tuaOpening === ticket;
+  if (expand) setPanelCollapsed(false);
+  // Paint the existing shell before touching storage. Its room controls are
+  // hidden while preparing; close/minimize stay available.
+  setPanelVisible(true, { persistPreference });
+  let ready = false;
   try {
     if (!await prepareRoomAccess(epoch) || !current()) return false;
     const owner = getCharKey();
@@ -8025,12 +8042,22 @@ async function openPanelWhenReady({ expand = false, persistPreference = true } =
       panelRenderPending = true;
       homeRenderPending = true;
     } else if (!await ensureRoomOwnerLoaded(owner, epoch) || !current() || owner !== getCharKey()) return false;
-    if (expand) setPanelCollapsed(false);
-    setPanelVisible(true, { persistPreference });
+    ready = true;
     return true;
   } catch (error) {
     if (current()) alert(uiText('dialog.storageInitFailed', uiErrorDetail(error)));
     return false;
+  } finally {
+    // Closing, reopening or disabling invalidates this UI ticket. An already
+    // committed migration is allowed to finish, but must not reopen a panel.
+    if (current()) {
+      delete panel.dataset.tuaOpening;
+      if (ready) {
+        panelRenderPending = true;
+        if (canRenderPanel()) renderAll();
+        updatePanelResizeObservation();
+      } else setPanelVisible(false, { persistPreference: false });
+    }
   }
 }
 

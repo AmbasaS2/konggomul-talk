@@ -290,5 +290,6 @@
   "konggomul.error.importContextChanged": "캐릭터 또는 확장 상태가 바뀌어 가져오기를 취소했어. 백업 데이터는 반영되지 않았어.",
   "konggomul.error.ambiguousLegacyOwner": "일부 기존 캐릭터 저장 키의 소유자가 불명확해. 파일은 캐릭터에 임의로 할당하지 않고 보존했어. 대화 데이터 정리 > 캐릭터별 초기화에서 내보낸 뒤 수동으로 복원해 줘.",
   "konggomul.error.unsavedDisableBackup": "저장되지 않은 대화를 검증된 복구 파일 {0}에 보존했어. 새로고침하기 전에 이 파일을 보관해 줘.",
-  "konggomul.error.unsavedDisableFailed": "저장되지 않은 대화를 백업하지 못했어. 같은 페이지에서 다시 활성화하면 복구할 수 있지만, 새로고침하면 유실될 수 있어."
+  "konggomul.error.unsavedDisableFailed": "저장되지 않은 대화를 백업하지 못했어. 같은 페이지에서 다시 활성화하면 복구할 수 있지만, 새로고침하면 유실될 수 있어.",
+  "konggomul.panel.loadingRooms": "대화를 불러오는 중…"
 }

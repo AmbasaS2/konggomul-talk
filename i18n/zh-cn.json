@@ -290,5 +290,6 @@
   "konggomul.error.importContextChanged": "角色或扩展状态已变化，导入已取消，未应用备份数据。",
   "konggomul.error.ambiguousLegacyOwner": "部分旧角色键的归属不明确。文件已保留，未分配给任何角色。请从会话数据清理 > 按角色重置导出，再手动恢复。",
   "konggomul.error.unsavedDisableBackup": "未保存的会话已保留在验证过的恢复文件 {0} 中。请在刷新前妥善保管。",
-  "konggomul.error.unsavedDisableFailed": "无法备份未保存的会话。在同一页面重新启用可能恢复，但刷新可能导致丢失。"
+  "konggomul.error.unsavedDisableFailed": "无法备份未保存的会话。在同一页面重新启用可能恢复，但刷新可能导致丢失。",
+  "konggomul.panel.loadingRooms": "正在加载对话…"
 }

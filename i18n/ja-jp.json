@@ -290,5 +290,6 @@
   "konggomul.error.importContextChanged": "キャラクターまたは拡張機能の状態が変更されたため、インポートを中止しました。バックアップデータは適用されていません。",
   "konggomul.error.ambiguousLegacyOwner": "一部の旧キャラクターキーの所有者を特定できません。ファイルは割り当てずに保持しました。会話データ整理 > キャラクター別リセットからエクスポートし、手動で復元してください。",
   "konggomul.error.unsavedDisableBackup": "未保存の会話を検証済みの復旧ファイル {0} に保存しました。再読み込み前に保管してください。",
-  "konggomul.error.unsavedDisableFailed": "未保存の会話をバックアップできませんでした。同じページで再有効化すれば復旧できる場合がありますが、再読み込みで失われる可能性があります。"
+  "konggomul.error.unsavedDisableFailed": "未保存の会話をバックアップできませんでした。同じページで再有効化すれば復旧できる場合がありますが、再読み込みで失われる可能性があります。",
+  "konggomul.panel.loadingRooms": "会話を読み込み中…"
 }

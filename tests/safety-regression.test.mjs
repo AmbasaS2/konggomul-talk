@@ -284,7 +284,7 @@ test('cleanup does not recreate panel, and custom theme icon is escaped',()=>{
 test('room storage is deferred until first actual access and prepared only once per lifecycle', async () => {
   const f = fixture(['init','prepareRoomAccess','openPanelWhenReady'], [
     "let runtimeActive=false,lifecycleEnabled=true,cleanInProgress=false,lifecycleEpoch=1,initialized=false,initPromise=null,roomAccessPromise=null,preparedRoomAccessEpoch=-1;",
-    "let roomStateCharKey=null,homeVisible=true,panelRenderPending=true,homeRenderPending=true,resumedRoomResetCount=0,generationInFlight=false,ordinaryStartPending=false,groupStartPending=false,owner='A';",
+    "let roomStateCharKey=null,homeVisible=true,panelRenderPending=true,homeRenderPending=true,resumedRoomResetCount=0,generationInFlight=false,ordinaryStartPending=false,groupStartPending=false,owner='A',panelOpenSequence=0;const panelEl={dataset:{},querySelector:()=>({})};const ensurePanel=()=>{},canRenderPanel=()=>!settings.collapsed,renderAll=()=>calls.push('render'),updatePanelResizeObservation=()=>{};",
     "const settings={enabled:true,openOnStart:false,collapsed:false,displayPosition:'floating'};const calls=[];const getSettings=()=>settings,getCharKey=()=>owner,isSharedRoomStore=k=>k==='guest';",
     "const renderSettings=()=>calls.push('settings'),ensureLauncher=()=>true,withRoomStorageLock=fn=>fn(),initializeRoomFileStorage=async()=>{calls.push('files');return true;},bindLegacyCharacterKeys=()=>calls.push('keys'),attemptAutomaticLegacyCleanup=async()=>calls.push('cleanup'),ensureRoomOwnerLoaded=async()=>true;",
     "const loadRooms=async({storageKey=owner}={})=>{roomStateCharKey=storageKey;calls.push('load:'+storageKey);return true;},setPanelVisible=()=>calls.push('show'),setPanelCollapsed=v=>{settings.collapsed=v;},alert=()=>{},uiText=k=>k,uiErrorDetail=e=>String(e);",
@@ -292,13 +292,13 @@ test('room storage is deferred until first actual access and prepared only once 
   await f.init();assert.deepEqual(f.calls,['settings']);
   await Promise.all([f.prepareRoomAccess(),f.prepareRoomAccess()]);
   assert.deepEqual(f.calls,['settings','files','keys','load:A','cleanup']);
-  f.setOwner('B');await f.openPanelWhenReady();assert.deepEqual(f.calls.slice(-2),['load:B','show']);
-  f.setShared();f.setOwner('C');await f.openPanelWhenReady();assert.equal(f.calls.at(-1),'show');
+  f.setOwner('B');await f.openPanelWhenReady();assert.deepEqual(f.calls.slice(-3),['show','load:B','render']);
+  f.setShared();f.setOwner('C');await f.openPanelWhenReady();assert.deepEqual(f.calls.slice(-2),['show','render']);
   assert.equal(f.calls.filter(v=>v.startsWith('load:')).length,2);
   f.nextEpoch();f.settings.openOnStart=true;await f.init();
   assert.equal(f.settings.collapsed,true);assert.equal(f.calls.filter(v=>v==='files').length,1);
   await f.openPanelWhenReady({expand:true});assert.equal(f.settings.collapsed,false);
-  assert.equal(f.calls.filter(v=>v==='files').length,2);assert.equal(f.calls.at(-2),'cleanup');
+  assert.equal(f.calls.filter(v=>v==='files').length,2);assert.equal(f.calls.at(-2),'cleanup');assert.equal(f.calls.at(-1),'render');
 });
 test('closed or minimized room defers owner normalization, without skipping generation cancellation', async () => {
   const f=fixture(['bindRuntimeEvents'],[
@@ -325,4 +325,13 @@ test('indexed owner files load once on demand and never overwrite a cached snaps
   await f.ensureRoomOwnerLoaded('B');assert.deepEqual(f.reads,['A','B']);
   assert.deepEqual(Object.keys(f.cache()),['A','B']);
   assert.match(source,/initialOwners = completedMigration && !Object.keys\(legacy\).length/);
+});
+
+test('room shell is visible before first storage access and closing prevents late reopening',async()=>{
+  const f=fixture(['openPanelWhenReady'],[
+    "let runtimeActive=true,lifecycleEnabled=true,cleanInProgress=false,lifecycleEpoch=1,panelOpenSequence=0,roomStateCharKey='A',homeVisible=true,panelRenderPending=false,homeRenderPending=false,generationInFlight=false,ordinaryStartPending=false,groupStartPending=false;",
+    "const calls=[],panelEl={dataset:{},querySelector:()=>({})};let release;const ensurePanel=()=>{},getCharKey=()=> 'A',isSharedRoomStore=()=>false,ensureRoomOwnerLoaded=async()=>true,prepareRoomAccess=()=>{calls.push('read');return new Promise(r=>release=r);},setPanelVisible=show=>{calls.push(show?'show':'hide');if(!show)delete panelEl.dataset.tuaOpening;},setPanelCollapsed=()=>{},canRenderPanel=()=>true,renderAll=()=>calls.push('render'),updatePanelResizeObservation=()=>{},uiText=k=>k,alert=()=>{},uiErrorDetail=String;",
+  ].join('\n'),'{openPanelWhenReady,calls,close:()=>setPanelVisible(false),finish:()=>release(true)}');
+  const pending=f.openPanelWhenReady();assert.deepEqual(f.calls,['show','read']);
+  f.close();f.finish();assert.equal(await pending,false);assert.deepEqual(f.calls,['show','read','hide']);
 });
