@@ -91,8 +91,10 @@ jobs:
            async function trial(variant,cancel=false){
              const context=await browser.newContext({viewport:{width:1280,height:900},locale:'en-US',serviceWorkers:'block'});
              const page=await context.newPage();page.setDefaultTimeout(20000);
-             const errors=[],dialogs=[],requests=[];let intercepted=0;
-             page.on('pageerror',e=>errors.push(String(e?.message??e)));
+             const errors=[],dialogs=[],requests=[],responses=[],warnings=[];let intercepted=0;
+             page.on('pageerror',e=>errors.push(String(e?.stack??e)));
+             page.on('console',m=>{if(['warning','error'].includes(m.type()))warnings.push(m.text().slice(0,500));});
+             page.on('response',r=>{if(/\/api\/files\/|\/user\/files\/konggomul-/.test(r.url()))responses.push([r.url(),r.status()]);});
              page.on('dialog',d=>{dialogs.push(d.message());void d.dismiss();});
              try{
               await context.route('**/*',async route=>{
@@ -141,6 +143,7 @@ jobs:
                   }
                   return {shellMs:visible,readyMs:ready,rows:document.querySelectorAll('#tua-home-list .tua-home-room').length};
                 },nRooms);
+                console.log('SAMPLE '+JSON.stringify({variant,sample,errors,dialogs,requests,responses,warnings:warnings.slice(-25),state:await page.evaluate(()=>({characterId:SillyTavern.getContext().characterId,avatar:SillyTavern.getContext().characters[SillyTavern.getContext().characterId]?.avatar,panel:document.getElementById('tua-panel')?.className,home:document.getElementById('tua-home-list')?.textContent?.slice(0,300)}))}));
                 assert.notEqual(sample.readyMs,null,'all room rows ready');
                 assert.equal(sample.rows,nRooms);
                 await page.locator('#tua-home-search').fill('Synthetic room 1');
