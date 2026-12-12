@@ -179,6 +179,7 @@
   "konggomul.dialog.cleanupPaused": "初始化在刪除檔案時中斷。重新整理 SillyTavern 後會繼續刪除，請勿在此再次初始化。錯誤：{0}",
   "konggomul.dialog.cleanupResumed": "重新整理後已完成上次初始化剩餘的 {0} 個儲存區檔案刪除。",
   "konggomul.dialog.cleanupResumeFailed": "無法完成上次中斷的初始化。在剩餘檔案刪除完成前無法再次初始化。錯誤：{0}",
+  "konggomul.dialog.storagePreparing": "正在載入對話…",
   "konggomul.dialog.storageInitFailed": "無法驗證 Konggomul 對話檔案的狀態。請檢查瀏覽器主控台。錯誤：{0}",
   "konggomul.dialog.resetMainConfirm": "要重設目前角色的所有對話紀錄嗎？",
   "konggomul.dialog.noResetData": "沒有可重設的豆粉聊天資料。",
