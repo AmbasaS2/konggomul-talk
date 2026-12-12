@@ -338,3 +338,37 @@ test('opening a room panel shows the shell before storage; close cannot reopen i
   assert.deepEqual(f.calls,['show','read']);assert.ok(f.classes.has('tua-access-pending'));
   f.close();f.finish();assert.equal(await pending,false);assert.deepEqual(f.calls,['show','read','hide']);
 });
+
+test('room loading avoids duplicate fingerprints without skipping cleanup or persistence', async () => {
+  const setup=()=>fixture(['loadRooms'], [
+    "let lifecycleEnabled=true,cleanInProgress=false,lifecycleEpoch=1,roomLoadSequence=0,roomStateCharKey=null,activeRoomId=null,transientDefaultRoomId=null,roomState;",
+    "let owner='A',raw=null,serial=0;const calls={fingerprints:0,cleanup:0,prune:0,render:0,saves:[],guest:0};const copy=v=>JSON.parse(JSON.stringify(v));",
+    "const getCharKey=()=>owner,isSharedRoomStore=k=>k==='guest',flushVoiceNoteSave=async()=>{},roomSaveQueue=Promise.resolve(),ensureRoomOwnerLoaded=async()=>true,ensureGuestVoiceNoteOwner=async()=>{calls.guest++;return true;};",
+    "const getServerRoomStore=()=>({[owner]:raw}),getSettings=()=>({roomVoiceNotes:{A:'note'}});",
+    "const normalizeStoredRoomState=d=>{const v=copy(d||{rooms:[]});for(const r of v.rooms){if(!r.id)r.id='generated-'+(++serial);}return v;};",
+    "const roomStateFingerprint=d=>{calls.fingerprints++;return JSON.stringify(normalizeStoredRoomState(d));};",
+    "const normalizeKongtalkIntro=r=>{calls.cleanup++;r.messages=r.messages.filter(m=>!m.intro);};",
+    "const pruneOrphanGenerationPlaceholders=r=>{calls.prune++;r.messages=r.messages.filter(m=>!m.loading);};",
+    "const resetToDefaultKongtalkRoom=()=>{roomState={rooms:[{id:'default',messages:[]}]};};const getMostRecentRoomId=s=>s.rooms.at(-1)?.id;",
+    "const persistRoomSnapshot=async(k,d)=>calls.saves.push([k,copy(d)]);const renderAll=()=>calls.render++;",
+  ].join('\n'),'{run:(data,key)=>{raw=data;owner=key;return loadRooms({skipRender:true})},state:()=>({calls,roomState,activeRoomId})}');
+  for(const [name,raw,key,fingerprints,saves,roomId,messages,cleanup] of [
+    ['clean',{rooms:[{id:'r',messages:[{content:'hello'}]}]},'A',3,0,'r',1,1],
+    ['cleanup',{rooms:[{id:'r',messages:[{intro:true},{loading:true},{content:'hello'}]}]},'A',3,1,'r',1,1],
+    ['normalize',{rooms:[{messages:[{content:'hello'}]}]},'A',2,1,'generated-1',1,1],
+    ['both',{rooms:[{messages:[{loading:true},{content:'hello'}]}]},'A',2,1,'generated-1',1,1],
+    ['empty',{rooms:[]},'A',0,0,'default',0,0],
+    ['guest',{rooms:[{id:'g',messages:[{content:'hello'}]}]},'guest',3,0,'g',1,1],
+    ['missing',null,'A',0,0,'default',0,0],
+  ]){
+    const f=setup();assert.equal(await f.run(raw,key),true,name);
+    const {calls,roomState,activeRoomId}=f.state();
+    assert.equal(calls.fingerprints,fingerprints,name);
+    assert.equal(calls.saves.length,saves,name);
+    assert.equal(calls.cleanup,cleanup,name);assert.equal(calls.prune,cleanup,name);
+    assert.equal(calls.render,0,name);assert.equal(calls.guest,key==='guest'?1:0,name);
+    assert.equal(activeRoomId,roomId,name);assert.equal(roomState.rooms[0].messages.length,messages,name);
+    if(messages)assert.equal(roomState.rooms[0].messages[0].content,'hello',name);
+    if(saves)assert.deepEqual(calls.saves[0],[key,roomState],name);
+  }
+});
