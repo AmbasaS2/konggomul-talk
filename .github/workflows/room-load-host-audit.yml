@@ -146,10 +146,14 @@ jobs:
                 console.log('SAMPLE '+JSON.stringify({variant,sample,errors,dialogs,requests,responses,warnings:warnings.slice(-25),state:await page.evaluate(()=>({characterId:SillyTavern.getContext().characterId,avatar:SillyTavern.getContext().characters[SillyTavern.getContext().characterId]?.avatar,panel:document.getElementById('tua-panel')?.className,home:document.getElementById('tua-home-list')?.textContent?.slice(0,300)}))}));
                 assert.notEqual(sample.readyMs,null,'all room rows ready');
                 assert.equal(sample.rows,nRooms);
-                await page.locator('#tua-home-search').fill('Synthetic room 1');
-                assert.equal(await page.locator('#tua-home-list .tua-home-room').count(),11);
-                await page.locator('#tua-home-search').fill('');
-                assert.equal(await page.locator('#tua-home-list .tua-home-room').count(),nRooms);
+                const search=page.locator('#tua-home-search');
+                await search.pressSequentially('Synthetic room 19');
+                const searchReady=await page.waitForFunction(()=>document.querySelectorAll('#tua-home-list .tua-home-room').length===1,{},{timeout:3000}).then(()=>true).catch(()=>false);
+                const searchValue=await search.inputValue();
+                const searchRows=await page.locator('#tua-home-list .tua-home-room').count();
+                await search.fill('');
+                const clearReady=await page.waitForFunction(n=>document.querySelectorAll('#tua-home-list .tua-home-room').length===n,nRooms,{timeout:3000}).then(()=>true).catch(()=>false);
+                sample.search={searchReady,clearReady,searchValue,searchRows};
                 await page.locator('#tua-close').click();
                 assert.equal(await page.locator('#tua-panel.tua-visible').count(),0);
                 results.push({variant,...sample,requests:requests.slice(),errors});
@@ -167,6 +171,7 @@ jobs:
            const summary=Object.fromEntries(['base','candidate'].map(v=>{const a=results.filter(r=>r.variant===v);return [v,{samples:a.map(r=>r.readyMs),readyMedianMs:median(a.map(r=>r.readyMs)),shellMedianMs:median(a.map(r=>r.shellMs)),readCounts:a.map(r=>r.requests.length)}]}));
            console.log('ROOM_LOAD_HOST_AUDIT '+JSON.stringify({rooms:nRooms,messages:nRooms*nMessages,summary,cancel:'passed',fileHashesUnchanged:true}));
            assert.deepEqual(summary.base.readCounts,summary.candidate.readCounts);
+           assert.ok(results.every(r=>r.search.searchReady&&r.search.clearReady&&r.search.searchValue==='Synthetic room 19'&&r.search.searchRows===1),'real search and clear must work for both versions: '+JSON.stringify(results.map(r=>r.search)));
           }finally{
            await browser?.close();server.kill();fs.closeSync(log);
            if(fs.existsSync(logPath))console.log('HOST_LOG_TAIL\n'+fs.readFileSync(logPath,'utf8').slice(-6000));
