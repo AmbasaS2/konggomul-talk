@@ -15,4 +15,9 @@ jobs:
         with:
           node-version: '22'
       - run: node --check index.js
-      - run: node --test tests/*.test.mjs
+      - run: npm install --no-save --no-package-lock jquery@3
+      - run: |
+          export KONGGOMUL_TEST_CHROME="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          export KONGGOMUL_TEST_JQUERY="$PWD/node_modules/jquery/dist/jquery.js"
+          test -x "$KONGGOMUL_TEST_CHROME"
+          node --test tests/*.test.mjs
