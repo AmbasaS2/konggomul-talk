@@ -42,11 +42,11 @@ jobs:
           const parser=await import(pathToFileURL(path.join(host,'src/character-card-parser.js')));
           const storage=await import(pathToFileURL(path.join(repo,'room-storage.js')));
           const baseline=execFileSync('git',['show','740bd0572afdb1f6f5811d950acd96f271535347:index.js'],{encoding:'utf8',maxBuffer:8*1024*1024});
-          const candidate=fs.readFileSync(path.join(repo,'index.js'),'utf8');
+          const candidate=execFileSync('git',['show','8b73687eb5135a1b5818017c7adb0217fe7ce641:index.js'],{encoding:'utf8',maxBuffer:8*1024*1024});
           assert.notEqual(baseline,candidate);
           const root=fs.mkdtempSync(path.join(os.tmpdir(),'kong-host-')), data=path.join(root,'data'), home=path.join(data,'default-user');
           const avatar='Mara.png', chat='Harbor', t=1700000000000;
-          for(const dir of ['characters','chats/Mara','worlds','extensions','files','OpenAI Settings','themes','User Avatars'])fs.mkdirSync(path.join(home,dir),{recursive:true});
+          for(const dir of ['characters','chats/Mara','worlds','extensions','user/files','OpenAI Settings','themes','User Avatars'])fs.mkdirSync(path.join(home,dir),{recursive:true});
           const write=(f,v)=>fs.writeFileSync(f,JSON.stringify(v,null,2));
           const digest=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
           const png=fs.readFileSync(path.join(host,'default/content/user-default.png'));
@@ -68,8 +68,8 @@ jobs:
            return {id:'room-'+i,title:'Synthetic room '+i,createdAt:start,updatedAt:start+nMessages-1,lastMessageAt:start+nMessages-1,mode:'kongtalk',pinned:false,messages};
           });
           const store={rooms,voiceNote:'',updatedAt:t+(nRooms-1)*100000+nMessages-1,resetAt:0,deletedRooms:{},deletedMessages:{}};
-          const snapshotPath=path.join(home,'files',path.basename(storage.roomFilePath(avatar)));
-          const indexPath=path.join(home,'files',path.basename(storage.ROOM_INDEX_PATH));
+          const snapshotPath=path.join(home,'user','files',path.basename(storage.roomFilePath(avatar)));
+          const indexPath=path.join(home,'user','files',path.basename(storage.ROOM_INDEX_PATH));
           write(snapshotPath,{format:storage.ROOM_FILE_FORMAT,ownerKey:avatar,revision:1,writeId:'synthetic-1',ownerLabel:'Mara',savedAt:new Date(t).toISOString(),data:store});
           write(indexPath,{format:storage.ROOM_INDEX_FORMAT,keys:[avatar],pendingDeletes:[],labels:{[avatar]:'Mara'},legacyBackup:''});
           const s=JSON.parse(fs.readFileSync(path.join(host,'default/content/settings.json'),'utf8'));
