@@ -1,0 +1,173 @@
+name: Disposable real ST room-load audit
+on:
+  push:
+    branches: [audit/room-load-host-20261212]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install disposable host and browser
+        run: |
+          git clone --depth 1 --branch 1.19.1 https://github.com/SillyTavern/SillyTavern.git "$RUNNER_TEMP/st"
+          cd "$RUNNER_TEMP/st"
+          npm ci --omit=dev --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/pw" playwright@1.57.0 --no-audit --no-fund
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Compare exact runtime modules on isolated host
+        env:
+          ST_HOST: ${{ runner.temp }}/st
+          PW_ROOT: ${{ runner.temp }}/pw
+        run: |
+          cat > "$RUNNER_TEMP/kong-host-audit.mjs" <<'AUDIT'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import os from 'node:os';
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {spawn,execFileSync} from 'node:child_process';
+          import {pathToFileURL} from 'node:url';
+          
+          const repo=process.cwd(), host=process.env.ST_HOST, port=18743, url='http://127.0.0.1:'+port;
+          const {chromium}=await import(pathToFileURL(path.join(process.env.PW_ROOT,'node_modules/playwright/index.mjs')));
+          const parser=await import(pathToFileURL(path.join(host,'src/character-card-parser.js')));
+          const storage=await import(pathToFileURL(path.join(repo,'room-storage.js')));
+          const baseline=execFileSync('git',['show','740bd0572afdb1f6f5811d950acd96f271535347:index.js'],{encoding:'utf8',maxBuffer:8*1024*1024});
+          const candidate=fs.readFileSync(path.join(repo,'index.js'),'utf8');
+          assert.notEqual(baseline,candidate);
+          const root=fs.mkdtempSync(path.join(os.tmpdir(),'kong-host-')), data=path.join(root,'data'), home=path.join(data,'default-user');
+          const avatar='Mara.png', chat='Harbor', t=1700000000000;
+          for(const dir of ['characters','chats/Mara','worlds','extensions','files','OpenAI Settings','themes','User Avatars'])fs.mkdirSync(path.join(home,dir),{recursive:true});
+          const write=(f,v)=>fs.writeFileSync(f,JSON.stringify(v,null,2));
+          const digest=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+          const png=fs.readFileSync(path.join(host,'default/content/user-default.png'));
+          const card={name:'Mara',description:'A fictional archivist.',personality:'Careful.',scenario:'A fictional archive.',first_mes:'The archive is open.',mes_example:'',creator_notes:'',system_prompt:'',post_history_instructions:'',alternate_greetings:[],tags:[],creator:'',character_version:'',extensions:{talkativeness:.5,fav:false,world:''}};
+          fs.writeFileSync(path.join(home,'characters',avatar),parser.write(png,JSON.stringify({spec:'chara_card_v2',spec_version:'2.0',...card,data:card,chat,talkativeness:.5})));
+          fs.writeFileSync(path.join(home,'chats/Mara',chat+'.jsonl'),[{user_name:'Ellis',character_name:'Mara',chat_metadata:{}},{name:'Mara',is_user:false,is_system:false,mes:'The archive is open.',send_date:t,extra:{}}].map(JSON.stringify).join('\n')+'\n');
+          fs.copyFileSync(path.join(host,'default/content/user-default.png'),path.join(home,'User Avatars','user-default.png'));
+          fs.copyFileSync(path.join(host,'default/content/presets/openai/Default.json'),path.join(home,'OpenAI Settings','Default.json'));
+          fs.copyFileSync(path.join(host,'default/content/themes/Dark Lite.json'),path.join(home,'themes','Dark Lite.json'));
+          const ext=path.join(home,'extensions','konggomul-talk');fs.mkdirSync(ext);
+          for(const item of fs.readdirSync(repo,{withFileTypes:true})){
+           if(item.name.startsWith('.')||['ci','node_modules','tests','browser-tests'].includes(item.name)||/\.test\./.test(item.name))continue;
+           if(item.isFile()&&/\.(js|mjs|json|css|html)$/.test(item.name)||item.isDirectory()&&['locales','i18n','assets'].includes(item.name))fs.cpSync(path.join(repo,item.name),path.join(ext,item.name),{recursive:true});
+          }
+          const nRooms=20,nMessages=500;
+          const rooms=Array.from({length:nRooms},(_,i)=>{
+           const start=t+i*100000;
+           const messages=Array.from({length:nMessages},(_,j)=>({id:'message-'+i+'-'+j,role:j%2?'assistant':'user',content:'Synthetic conversation '+i+':'+j+' '+('The old archivist checks the wooden desk. ').repeat(10),at:start+j}));
+           return {id:'room-'+i,title:'Synthetic room '+i,createdAt:start,updatedAt:start+nMessages-1,lastMessageAt:start+nMessages-1,mode:'kongtalk',pinned:false,messages};
+          });
+          const store={rooms,voiceNote:'',updatedAt:t+(nRooms-1)*100000+nMessages-1,resetAt:0,deletedRooms:{},deletedMessages:{}};
+          const snapshotPath=path.join(home,'files',path.basename(storage.roomFilePath(avatar)));
+          const indexPath=path.join(home,'files',path.basename(storage.ROOM_INDEX_PATH));
+          write(snapshotPath,{format:storage.ROOM_FILE_FORMAT,ownerKey:avatar,revision:1,writeId:'synthetic-1',ownerLabel:'Mara',savedAt:new Date(t).toISOString(),data:store});
+          write(indexPath,{format:storage.ROOM_INDEX_FORMAT,keys:[avatar],pendingDeletes:[],labels:{[avatar]:'Mara'},legacyBackup:''});
+          const s=JSON.parse(fs.readFileSync(path.join(host,'default/content/settings.json'),'utf8'));
+          s.firstRun=false;s.currentVersion='1.19.1';s.accountStorage={__migrated:'1'};s.active_character=avatar;s.active_group=null;s.main_api='openai';s.username='Ellis';s.user_avatar='user-default.png';
+          s.extension_settings={...s.extension_settings,autoConnect:false,disabledExtensions:[],regex:[],vectors:{enabled_world_info:false,enabled_chats:false,enabled_files:false},title_undecided_assistant:{enabled:true,openOnStart:false,collapsed:false,displayPosition:'floating',characterRooms:{},roomFileStorage:{format:'server-files-v1',legacyBackup:'',keys:[avatar],legacyPendingCleanup:false,cleared:false},legacyCharacterKeyOwners:{[avatar]:avatar}}};
+          write(path.join(home,'settings.json'),s);
+          const cfg=path.join(root,'config.yaml');fs.copyFileSync(path.join(host,'default/config.yaml'),cfg);
+          const logPath=path.join(root,'host.log'),log=fs.openSync(logPath,'w');
+          const server=spawn(process.execPath,['server.js','--configPath',cfg,'--dataRoot',data,'--port',String(port),'--browserLaunchEnabled','false'],{cwd:host,stdio:['ignore',log,log]});
+          const pause=ms=>new Promise(r=>setTimeout(r,ms));
+          const before=[digest(indexPath),digest(snapshotPath)];
+          let browser;
+          const results=[];
+          try{
+           let started=false;
+           for(let i=0;i<120;i++){if(await fetch(url+'/version',{signal:AbortSignal.timeout(1500)}).then(r=>r.ok).catch(()=>false)){started=true;break;}if(server.exitCode!==null)break;await pause(500);}
+           assert.ok(started,'real ST host startup');
+           browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+           async function trial(variant,cancel=false){
+             const context=await browser.newContext({viewport:{width:1280,height:900},locale:'en-US',serviceWorkers:'block'});
+             const page=await context.newPage();page.setDefaultTimeout(20000);
+             const errors=[],dialogs=[],requests=[];let intercepted=0;
+             page.on('pageerror',e=>errors.push(String(e?.message??e)));
+             page.on('dialog',d=>{dialogs.push(d.message());void d.dismiss();});
+             try{
+              await context.route('**/*',async route=>{
+                const u=new URL(route.request().url());
+                if(u.origin!==url)return route.abort();
+                if(u.pathname.endsWith('/konggomul-talk/index.js')){
+                  intercepted++;
+                  return route.fulfill({contentType:'application/javascript',body:variant==='base'?baseline:candidate});
+                }
+                if(u.pathname.startsWith('/api/backends/')||u.pathname.startsWith('/api/vector/'))return route.abort();
+                if(u.pathname==='/api/settings/save')return route.fulfill({json:{ok:true}});
+                if(u.pathname.startsWith('/api/files/')||u.pathname.startsWith('/user/files/konggomul-')){
+                  requests.push(u.pathname);
+                  if(cancel&&u.pathname.endsWith('konggomul-room-index-v1.json'))await pause(900);
+                }
+                try{return await route.continue();}catch{return;}
+              });
+              await page.goto(url,{waitUntil:'domcontentloaded'});
+              await page.waitForFunction(()=>document.getElementById('tua-extension-menu-entry')&&window.SillyTavern?.getContext()?.characters?.some(c=>c.avatar==='Mara.png'),{},{timeout:90000});
+              await page.evaluate(async({avatar,chat})=>{
+                const c=SillyTavern.getContext();const i=c.characters.findIndex(x=>x.avatar===avatar);
+                if(Number(c.characterId)!==i||c.groupId!=null)await c.selectCharacterById(i,{switchMenu:false});
+                if(c.getCurrentChatId()!==chat)await c.openCharacterChat(chat);
+              },{avatar,chat});
+              await pause(300);
+              for(const close of await page.locator('dialog[open] .popup-button-cancel:visible').all())await close.evaluate(b=>b.click()).catch(()=>{});
+              assert.ok(intercepted>0,'exact variant module served');
+              assert.equal(await page.locator('#tua-panel.tua-visible').count(),0);
+              if(cancel){
+                await page.evaluate(()=>document.getElementById('tua-extension-menu-entry').click());
+                await page.locator('#tua-panel.tua-visible.tua-access-pending #tua-close').click();
+                await pause(1400);
+                assert.equal(await page.locator('#tua-panel.tua-visible').count(),0,'closed during storage must not reopen');
+              }else{
+                const sample=await page.evaluate(async nRooms=>{
+                  const t0=performance.now();let visible=null,ready=null;
+                  document.getElementById('tua-extension-menu-entry').click();
+                  while(performance.now()-t0<18000){
+                    await new Promise(requestAnimationFrame);
+                    const p=document.getElementById('tua-panel'),c=document.getElementById('tua-close');
+                    if(visible===null&&p?.classList.contains('tua-visible')&&c?.getClientRects().length){visible=performance.now()-t0;}
+                    const rows=p?.querySelectorAll('.tua-home-room')??[];
+                    if(p?.classList.contains('tua-visible')&&!p.classList.contains('tua-access-pending')&&rows.length===nRooms){
+                      ready=performance.now()-t0;break;
+                    }
+                  }
+                  return {shellMs:visible,readyMs:ready,rows:document.querySelectorAll('#tua-home-list .tua-home-room').length};
+                },nRooms);
+                assert.notEqual(sample.readyMs,null,'all room rows ready');
+                assert.equal(sample.rows,nRooms);
+                await page.locator('#tua-home-search').fill('Synthetic room 1');
+                assert.equal(await page.locator('#tua-home-list .tua-home-room').count(),11);
+                await page.locator('#tua-home-search').fill('');
+                assert.equal(await page.locator('#tua-home-list .tua-home-room').count(),nRooms);
+                await page.locator('#tua-close').click();
+                assert.equal(await page.locator('#tua-panel.tua-visible').count(),0);
+                results.push({variant,...sample,requests:requests.slice(),errors});
+              }
+              assert.equal(dialogs.length,0,'unexpected dialog: '+dialogs.join(';'));
+              assert.equal(requests.filter(x=>/\/api\/files\/(?:upload|delete)$/.test(x)).length,0,'no room-file writes');
+              assert.deepEqual([digest(indexPath),digest(snapshotPath)],before);
+              assert.ok(!errors.some(e=>/konggomul|tua-|loadRooms|prepareRoomAccess/i.test(e)),errors.join(';'));
+              console.log('TRIAL '+JSON.stringify({variant,cancel,requests,errors,result:results.at(-1)}));
+             }finally{await context.close();}
+           }
+           for(const variant of ['base','candidate','candidate','base','base','candidate'])await trial(variant);
+           for(const variant of ['base','candidate'])await trial(variant,true);
+           const median=a=>a.slice().sort((x,y)=>x-y)[Math.floor(a.length/2)];
+           const summary=Object.fromEntries(['base','candidate'].map(v=>{const a=results.filter(r=>r.variant===v);return [v,{samples:a.map(r=>r.readyMs),readyMedianMs:median(a.map(r=>r.readyMs)),shellMedianMs:median(a.map(r=>r.shellMs)),readCounts:a.map(r=>r.requests.length)}]}));
+           console.log('ROOM_LOAD_HOST_AUDIT '+JSON.stringify({rooms:nRooms,messages:nRooms*nMessages,summary,cancel:'passed',fileHashesUnchanged:true}));
+           assert.deepEqual(summary.base.readCounts,summary.candidate.readCounts);
+          }finally{
+           await browser?.close();server.kill();fs.closeSync(log);
+           if(fs.existsSync(logPath))console.log('HOST_LOG_TAIL\n'+fs.readFileSync(logPath,'utf8').slice(-6000));
+          }
+          
+          AUDIT
+          node "$RUNNER_TEMP/kong-host-audit.mjs"
