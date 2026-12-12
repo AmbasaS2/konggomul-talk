@@ -1739,18 +1739,20 @@ async function loadRooms({ expectedLifecycleEpoch = lifecycleEpoch, storageKey =
   roomState = normalizeStoredRoomState(serverData);
   roomStateCharKey = charKey;
   if (!serverData) roomState.voiceNote = String(getSettings().roomVoiceNotes[charKey] || '');
-  let shouldPersist = !!serverData && roomStateFingerprint(roomState) !== roomStateFingerprint(serverData);
+  let shouldPersist = false;
   if (!roomState.rooms.length && !isGuestStore) {
     resetToDefaultKongtalkRoom('load-no-rooms');
     // A default empty room is UI state, not a file to leave behind on disk.
-    shouldPersist = false;
   } else {
     const beforeNormalize = roomStateFingerprint(roomState);
+    shouldPersist = !!serverData && beforeNormalize !== roomStateFingerprint(serverData);
     roomState.rooms.forEach(room => {
       normalizeKongtalkIntro(room, { ensureIntro: false });
       pruneOrphanGenerationPlaceholders(room);
     });
-    if (roomStateFingerprint(roomState) !== beforeNormalize) shouldPersist = true;
+    // Reuse the pre-cleanup fingerprint and skip the last comparison only
+    // when persistence is already required. Both cleanup steps always run.
+    if (!shouldPersist && roomStateFingerprint(roomState) !== beforeNormalize) shouldPersist = true;
   }
   activeRoomId = [selectedRoomId, previousRoomId].find(id => id && roomState.rooms.some(room => room.id === id))
     || getMostRecentRoomId(roomState) || null;
