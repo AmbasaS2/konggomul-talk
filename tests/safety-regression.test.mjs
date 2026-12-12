@@ -372,3 +372,28 @@ test('room loading avoids duplicate fingerprints without skipping cleanup or per
     if(saves)assert.deepEqual(calls.saves[0],[key,roomState],name);
   }
 });
+
+test('ordinary assistant replies never resolve the theme for intro detection', () => {
+  const f=fixture(['isKongtalkIntroContent','isAssistantIntroMessage','normalizeKongtalkIntro'], [
+    "let calls=0,icon='custom';const getKongtalkIntroIcon=()=>{calls++;return icon;};const migrateModeKey=x=>x;",
+  ].join('\n'),'{isAssistantIntroMessage,normalizeKongtalkIntro,calls:()=>calls}');
+  for(let i=0;i<1000;i++){
+    assert.equal(f.isAssistantIntroMessage({id:'ordinary-'+i,role:'assistant',content:i%2?'🐕':'custom'}),false);
+  }
+  assert.equal(f.calls(),0);
+  for(const id of ['msg_intro_1','msg_default_intro_1','msg_theme_intro_1','']){
+    for(const content of ['custom','🐕','🐶','📑','⌨️']){
+      assert.equal(f.isAssistantIntroMessage({id,role:'assistant',content}),true);
+    }
+    assert.equal(f.isAssistantIntroMessage({id,role:'assistant',content:'normal'}),false);
+  }
+  assert.equal(f.isAssistantIntroMessage({id:'msg_intro_1',role:'user',content:'custom'}),false);
+  assert.equal(f.isAssistantIntroMessage({id:'msg_intro_1',role:'assistant',content:'custom',loading:true}),false);
+  const room={mode:'kongtalk',messages:[{id:'msg_intro_1',role:'assistant',content:'🐕',at:1},...Array.from({length:1000},(_,i)=>({id:'reply-'+i,role:'assistant',content:'custom',at:i+2})),{id:'msg_intro_2',role:'assistant',content:'🐶',at:1003}]};
+  const before=f.calls();
+  f.normalizeKongtalkIntro(room,{ensureIntro:false});
+  assert.equal(f.calls()-before,3);
+  assert.equal(room.messages.length,1001);
+  assert.equal(room.messages[0].content,'custom');
+  assert.equal(room.messages.at(-1).id,'reply-999');
+});
