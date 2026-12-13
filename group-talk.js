@@ -47,6 +47,9 @@ export function getGroupHistory(messages, requestedLimit, latestUserText = '') {
 export function extractGroupResponse(value) {
   if (typeof value === 'string') return value;
   if (value == null) return '';
+  if (Array.isArray(value) && value.every(p => p && typeof p.type === 'string' && !Object.hasOwn(p,'speaker') && !Object.hasOwn(p,'id'))) {
+    return value.filter(p => !p.thought && (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string').map(p => p.text).join('');
+  }
   if (Array.isArray(value?.messages) || Array.isArray(value) || Object.hasOwn(value, 'speaker')) return JSON.stringify(value);
   const wrapped = value?.choices?.[0]?.message?.content ?? value?.choices?.[0]?.text
     ?? value?.message?.content ?? value?.data?.content ?? value?.data?.text
@@ -56,11 +59,27 @@ export function extractGroupResponse(value) {
 }
 
 export function parseGroupCompletion(raw, participants) {
-  const source = extractGroupResponse(raw).replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '').trim();
+  let source = extractGroupResponse(raw).trim();
+  // Reasoning envelopes are outside dialogue. Preserve quoted tags and
+  // don't salvage fabricated turns from an unfinished reasoning block.
+  if (/<think\b/i.test(source)) {
+    const tokens = /"(?:\\.|[^"\\])*"|<think\b[^>]*>|<\/think>/gi;
+    let depth = 0, from = 0;
+    const parts = [];
+    for (const token of source.matchAll(tokens)) {
+      if (token[0][0] === '"') continue;
+      if (token[0][1] === '/') {
+        if (depth && --depth === 0) from = token.index + token[0].length;
+      } else if (!depth++) parts.push(source.slice(from, token.index));
+    }
+    if (!depth) parts.push(source.slice(from));
+    source = parts.join('').trim();
+  }
   const ids = new Map((participants || []).map((person, index) => [String(index + 1), person]));
   const result = [];
   const add = (id, content) => {
-    const key = String(id ?? '').trim();
+    if (typeof id !== 'string' && typeof id !== 'number') return;
+    const key = String(id).trim().replace(/^0+(?=[1-9]\d*$)/u, '');
     if (!/^[1-9]\d*$/u.test(key)) return;
     const person = ids.get(key);
     const text = typeof content === 'string' ? content.trim() : '';
@@ -108,14 +127,14 @@ export function parseGroupCompletion(raw, participants) {
       } catch { /* incomplete object */ }
     }
   }
-  const completePair = /\{\s*"speaker"\s*:\s*("[1-9]\d*"|[1-9]\d*)\s*,\s*"(?:text|message|content)"\s*:\s*("(?:\\.|[^"\\])*")/gu;
+  const completePair = /\{\s*"speaker"\s*:\s*("0*[1-9]\d*"|[1-9]\d*)\s*,\s*"(?:text|message|content)"\s*:\s*("(?:\\.|[^"\\])*")/gu;
   for (const match of source.matchAll(completePair)) {
     if (recovered.has(match.index)) continue;
     try { recovered.set(match.index, [JSON.parse(match[1]), JSON.parse(match[2])]); } catch { /* no complete string */ }
   }
   for (const [, [id, text]] of [...recovered].sort((a, b) => a[0] - b[0])) add(id, text);
   if (!result.length) {
-    const numbered = /(?:^|\n)\s*\[([1-9]\d*)\]\s*:\s*([\s\S]*?)(?=\n\s*\[[1-9]\d*\]\s*:|$)/gu;
+    const numbered = /(?:^|\n)\s*\[(0*[1-9]\d*)\]\s*:\s*([\s\S]*?)(?=\n\s*\[0*[1-9]\d*\]\s*:|$)/gu;
     for (const match of source.matchAll(numbered)) add(match[1], match[2]);
   }
   return result;

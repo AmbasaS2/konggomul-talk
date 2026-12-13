@@ -397,3 +397,14 @@ test('ordinary assistant replies never resolve the theme for intro detection', (
   assert.equal(room.messages[0].content,'custom');
   assert.equal(room.messages.at(-1).id,'reply-999');
 });
+
+test('preserve dialogue literals and normalize only known integer group speakers',async()=>{
+ const {parseGroupCompletion:parse}=await import('../group-talk.js');
+ const people=[{key:'a',name:'A'},{key:'b',name:'B'}];
+ const raw=JSON.stringify([{speaker:'01',text:'Here <think>abc</think>!'},{speaker:[2],text:'bad'},{speaker:3,text:'bad'},{speaker:2,text:'ok'}]);
+ const visible='<think>{"speaker":1,"text":"hidden"}</think>'+raw;
+ const result=parse({choices:[{message:{content:[{type:'reasoning',text:'hidden'},{type:'text',text:visible}]}}]},people);
+ assert.deepEqual(result.map(x=>x.text),['Here <think>abc</think>!','ok']);
+ assert.equal(parse('<think>'+raw,people).length,0);
+ assert.equal(parse('[01]: Hi\n[02]: Hello',people).length,2);
+});
