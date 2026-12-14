@@ -8,6 +8,8 @@
 
 ## English
 
+Select the question mark in extension or room settings for help using rooms.
+
 Chat with your RP character outside the main story. Create rooms with different roles, invite another character with Guest Talk, or bring several characters together in Group Talk.
 
 **Install:** SillyTavern → Extensions → Install extension
@@ -23,6 +25,8 @@ Open Konggomul Talk from the Extensions menu, create a conversation, and choose 
 <a name="korean"></a>
 
 ## 한국어
+
+확장 설정이나 대화방 설정에서 물음표를 누르면 대화방 사용법을 볼 수 있습니다.
 
 메인 RP와 별도로 캐릭터와 대화하는 확장입니다. 역할별 대화방, 게스트톡, 그룹톡을 지원합니다.
 
