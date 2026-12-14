@@ -6,14 +6,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.22
+ * 🐕 콩고물 톡 v5.6.23
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.22';
+const EXTENSION_VERSION = '5.6.23';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -3523,7 +3523,7 @@ function ensurePanel() {
         <div id="tua-home-list" class="tua-home-list" role="list" aria-label="${uiHtml('home.list')}"></div>
       </section>
       <div id="tua-in-panel-settings" class="tua-in-panel-settings">
-        <div class="tua-settings-title"><span id="tua-settings-icon">🐕</span><button type="button" id="tua-room-guide" class="menu_button menu_button_icon"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button><span id="tua-settings-title-text">${uiHtml('app.settings')}</span></div>
+        <div class="tua-settings-title"><span id="tua-settings-icon">🐕</span><span id="tua-settings-title-text">${uiHtml('app.settings')}</span><button type="button" id="tua-room-guide" class="menu_button menu_button_icon"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button></div>
         <div class="tua-setting-section-label">${uiHtml('settings.common')}</div>
         <div class="tua-theme-picker">
           <div class="tua-theme-title">${uiHtml('panel.theme')}</div>
@@ -3728,8 +3728,10 @@ function ensurePanel() {
   $('#tua-collapsed-button').on('click', (e) => { e.preventDefault(); e.stopPropagation(); if (collapsedButtonSuppressClick) { collapsedButtonSuppressClick = false; return; } void openPanelWhenReady({ expand: true }); });
   const guideButton = document.querySelector('#tua-room-guide');
   if (guideButton) {
-      guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '빠른 안내' : 'Quick guide');
-      guideButton.onclick = () => openQuickGuide();
+      guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '사용 안내' : 'User guide');
+      Object.assign(guideButton.parentElement.style,{display:'flex',alignItems:'center',gap:'6px'});
+      guideButton.style.cssText = 'flex:0 0 auto;margin-inline-start:auto;margin-block:0;padding:0;min-width:1.8em;width:1.8em;height:1.8em;border:0;background:transparent;box-shadow:none;color:inherit;';
+      guideButton.onclick = () => openQuickGuide('room');
   }
   $('#tua-settings-open').on('click', (e) => {
     e.preventDefault();
@@ -6712,7 +6714,7 @@ function renderSettings() {
         </div>
       </div>
       <div class="tua-global-debug-box">
-        <button type="button" id="tua-guide" class="menu_button tua-debug-settings-button"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+        <button type="button" id="tua-guide" class="menu_button menu_button_icon"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
         <button type="button" id="tua-reset-character-rooms" class="menu_button tua-debug-settings-button"><i class="fa-solid fa-broom" aria-hidden="true"></i> <span>${uiHtml('settings.cleanup')}</span></button>
         <div id="tua-debug-panel"></div>
       </div>
@@ -6731,8 +6733,12 @@ function renderSettings() {
   $('#tua-display-mode').on('change', readDockModeUI);
   const guideButton = document.querySelector('#tua-guide');
   if (guideButton) {
-      guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '빠른 안내' : 'Quick guide');
-      guideButton.onclick = () => openQuickGuide();
+      guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '사용 안내' : 'User guide');
+      const header = document.querySelector('#tua-settings > .inline-drawer-header');
+      const chevron = header?.querySelector('.inline-drawer-icon');
+      if (chevron) header.insertBefore(guideButton, chevron);
+      guideButton.style.cssText = 'flex:0 0 auto;margin-inline-start:auto;margin-block:0;padding:0;min-width:1.8em;width:1.8em;height:1.8em;border:0;background:transparent;box-shadow:none;';
+      guideButton.onclick = event => { event.preventDefault(); event.stopPropagation(); return openQuickGuide('settings'); };
   }
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
   typeof mountSlothDebugPanel !== "undefined" && mountSlothDebugPanel(document.getElementById('tua-debug-panel'), slothDebug, {getPopup:()=>({Popup,POPUP_TYPE})});
@@ -8248,30 +8254,432 @@ export async function onClean() {
   }
 }
 
-function openQuickGuide() {
+function openQuickGuide(topic = 'start') {
     const ko = /^ko/i.test(ctx()?.getCurrentLocale?.());
-    const [heading, ...lines] = [
-        ko ? "대화방 사용법" : "Using rooms",
-        ko ? "연결 프로필을 고르고 대화할 캐릭터의 방을 여세요. 같은 캐릭터와 다른 설정으로 대화하려면 새 방을 만드세요." : "Choose a connection profile and open a room for your character. Create another room to try a different setup with the same character.",
-        ko ? "기존 방에 한 명을 초대할 때는 게스트 톡을, 여러 명이 함께 이야기할 때는 그룹 톡을 사용하세요. 대화는 메인 RP와 따로 이어집니다." : "Use Guest Talk to invite someone into the current room, or Group Talk for a conversation with several characters. These chats stay separate from the main RP.",
-    ];
-    const panel = document.createElement('section');
-    panel.dataset.quickGuide = 'konggomul-talk';
-    const title = document.createElement('h3');
-    title.textContent = heading;
-    panel.append(title);
-    for (const line of lines) {
-        const paragraph = document.createElement('p');
-        paragraph.textContent = line;
-        panel.append(paragraph);
+    const panel = buildAmbasaGuide(document, {
+  "title": [
+    "콩고물 톡 사용 안내",
+    "Konggomul Talk guide"
+  ],
+  "starts": {
+    "kt": "start",
+    "room": "modes",
+    "settings": "start"
+  },
+  "pages": [
+    {
+      "key": "start",
+      "nav": [
+        "대화 시작",
+        "Start"
+      ],
+      "heading": [
+        "본편 밖에 별도의 대화방 만들기",
+        "Start a room outside the main RP"
+      ],
+      "lead": [
+        "확장 메뉴에서 콩고물 톡을 열고 홈의 새로운 대화를 선택하세요. 콩톡의 메시지는 메인 RP와 별도로 저장됩니다.",
+        "Open Konggomul Talk from Extensions and choose New conversation on Home. Its messages are stored separately from the main RP."
+      ],
+      "steps": [
+        {
+          "icon": "plug",
+          "label": [
+            "연결 프로필",
+            "Connection profile"
+          ],
+          "body": [
+            "공통 설정에서 대화에 사용할 연결을 지정하세요.",
+            "Choose the connection used for room conversations in common settings."
+          ]
+        },
+        {
+          "icon": "comment",
+          "label": [
+            "새로운 대화",
+            "New conversation"
+          ],
+          "body": [
+            "현재 RP 캐릭터로 여러 방을 만들고 각각 다른 모드를 지정할 수 있습니다.",
+            "Create several rooms for the current character, each with its own mode."
+          ]
+        },
+        {
+          "icon": "user-plus",
+          "label": [
+            "게스트톡",
+            "Guest Talk"
+          ],
+          "body": [
+            "다른 설치된 캐릭터를 골라 별도의 1:1 대화를 시작합니다.",
+            "Choose another installed character and start a separate one-to-one room."
+          ]
+        },
+        {
+          "icon": "users",
+          "label": [
+            "그룹톡",
+            "Group Talk"
+          ],
+          "body": [
+            "두 명 이상의 캐릭터를 초대해 한 방에서 이야기합니다.",
+            "Invite two or more characters into a shared room."
+          ]
+        }
+      ]
+    },
+    {
+      "key": "modes",
+      "nav": [
+        "대화 모드",
+        "Modes"
+      ],
+      "heading": [
+        "어떤 역할로 대화할까요?",
+        "Choose the role for your conversation"
+      ],
+      "lead": [
+        "방마다 모드와 대화 기록이 분리됩니다. 같은 캐릭터라도 잡담방과 상담방을 각각 만들 수 있습니다.",
+        "Rooms keep their modes and histories separately. Make a casual room and an advisory room for the same character."
+      ],
+      "steps": [
+        {
+          "icon": "comment",
+          "label": [
+            "콩톡",
+            "Kong Talk"
+          ],
+          "body": [
+            "현재 RP 캐릭터와 본편 밖에서 잡담합니다.",
+            "Chat with your current RP character outside the main story."
+          ]
+        },
+        {
+          "icon": "book-open",
+          "label": [
+            "RP 어시",
+            "RP Assistant"
+          ],
+          "body": [
+            "감정선, 다음 전개와 답변 방향을 상의합니다. OOC는 요청했을 때 작성합니다.",
+            "Discuss emotions, next developments and responses. OOC is written when requested."
+          ]
+        },
+        {
+          "icon": "user-plus",
+          "label": [
+            "게스트톡",
+            "Guest Talk"
+          ],
+          "body": [
+            "다른 캐릭터와 별도의 1:1 대화를 진행합니다.",
+            "Talk one-to-one with another character."
+          ]
+        },
+        {
+          "icon": "users",
+          "label": [
+            "그룹톡",
+            "Group Talk"
+          ],
+          "body": [
+            "여러 캐릭터의 답변을 한 번의 API 요청으로 생성합니다. 참여자와 분량을 조정할 수 있습니다.",
+            "Generate replies from several characters in one API request. Adjust participants and length."
+          ]
+        },
+        {
+          "icon": "shuffle",
+          "label": [
+            "평행우주 AU",
+            "Parallel AU"
+          ],
+          "body": [
+            "현대 AU와 반대 성격 AU에서 본편을 작품처럼 함께 봅니다.",
+            "Watch the main RP as a story with a modern AU or opposite-personality AU character."
+          ]
+        }
+      ],
+      "demo": {
+        "type": "choices",
+        "title": [
+          "모드 비교",
+          "Compare room modes"
+        ],
+        "options": [
+          {
+            "label": [
+              "콩톡",
+              "Kong Talk"
+            ],
+            "body": [
+              "오늘 있었던 일을 캐릭터와 잡담합니다.",
+              "Chat casually about today with your character."
+            ],
+            "icon": "comment"
+          },
+          {
+            "label": [
+              "RP 어시",
+              "RP Assistant"
+            ],
+            "body": [
+              "캐릭터의 감정과 다음 장면을 상담합니다.",
+              "Discuss emotions and the next scene."
+            ],
+            "icon": "book-open"
+          },
+          {
+            "label": [
+              "게스트톡",
+              "Guest Talk"
+            ],
+            "body": [
+              "다른 캐릭터와 1:1 방을 엽니다.",
+              "Open a separate one-to-one room with another character."
+            ],
+            "icon": "user-plus"
+          },
+          {
+            "label": [
+              "그룹톡",
+              "Group Talk"
+            ],
+            "body": [
+              "여러 캐릭터가 한 방에 답합니다.",
+              "Several characters reply in one room."
+            ],
+            "icon": "users"
+          }
+        ]
+      }
+    },
+    {
+      "key": "context",
+      "nav": [
+        "참고 맥락",
+        "Context"
+      ],
+      "heading": [
+        "대화에 참고할 범위 조절하기",
+        "Control the context your room uses"
+      ],
+      "lead": [
+        "콩톡은 메인 RP를 참고할 수 있지만 콩톡 대화를 메인 RP에 주입하는 기능은 아닙니다.",
+        "Konggomul Talk can refer to the main RP, but does not inject its conversation back into the main RP."
+      ],
+      "steps": [
+        {
+          "icon": "sliders",
+          "label": [
+            "모드별 고급 설정",
+            "Mode settings"
+          ],
+          "body": [
+            "각 모드의 기억 범위와 답변 길이 등 제공되는 옵션을 필요한 경우 조절합니다.",
+            "Adjust the available memory range and response length options per mode if needed."
+          ]
+        },
+        {
+          "icon": "book",
+          "label": [
+            "로어와 이전 대화",
+            "Lore and history"
+          ],
+          "body": [
+            "설정에서 참고 범위를 조절하세요. 범위를 넓히면 모델 입력이 늘어날 수 있습니다.",
+            "Use the context settings to control what is consulted. A wider range can increase model input."
+          ]
+        },
+        {
+          "icon": "users",
+          "label": [
+            "그룹톡 참여자",
+            "Group participants"
+          ],
+          "body": [
+            "그룹톡의 참여 캐릭터를 변경할 수 있습니다. 방의 기록과 메인 RP는 별개입니다.",
+            "Change group participants as needed. Room history remains separate from the main RP."
+          ]
+        }
+      ]
+    },
+    {
+      "key": "layout",
+      "nav": [
+        "화면과 방 관리",
+        "Layout and rooms"
+      ],
+      "heading": [
+        "편한 위치에서 대화하고 방을 정리하기",
+        "Chat where you like and manage rooms"
+      ],
+      "lead": [
+        "플로팅과 도킹은 대화 기록을 바꾸지 않는 표시 방식입니다.",
+        "Floating and docking are display modes that do not change your chat history."
+      ],
+      "steps": [
+        {
+          "icon": "display",
+          "label": [
+            "플로팅과 도킹",
+            "Floating and docking"
+          ],
+          "body": [
+            "플로팅은 이동하고 크기를 조절할 수 있습니다. 도킹은 입력창 위나 아래에 배치합니다.",
+            "Move and resize a floating panel, or dock it above or below the input."
+          ]
+        },
+        {
+          "icon": "bars",
+          "label": [
+            "홈과 접기",
+            "Home and collapse"
+          ],
+          "body": [
+            "홈에서 방을 검색합니다. 접으면 작은 아이콘으로 남고 닫으면 패널이 사라집니다.",
+            "Find rooms on Home. Collapse keeps a small icon; close removes the panel."
+          ]
+        },
+        {
+          "icon": "thumbtack",
+          "label": [
+            "고정과 이름 변경",
+            "Pin and rename"
+          ],
+          "body": [
+            "방 제목을 우클릭하거나 길게 눌러 고정, 이름 변경, 모드 변경, 삭제를 선택할 수 있습니다.",
+            "Right-click or hold a room title to pin, rename, change mode or delete."
+          ]
+        },
+        {
+          "icon": "shield-halved",
+          "label": [
+            "저장과 백업",
+            "Saving and backup"
+          ],
+          "body": [
+            "방 기록은 같은 실리태번 서버와 계정에서 이어 사용할 수 있습니다. 정리 전 필요한 기록을 확인하세요.",
+            "Continue room histories on the same SillyTavern server and account. Check saved records before cleanup."
+          ]
+        }
+      ]
     }
-    const manual = document.createElement('a');
-    manual.href = 'https://ambasas2.github.io/' + (ko ? 'ko' : 'en') + '/konggomul-talk.html';
-    manual.target = '_blank';
-    manual.rel = 'noopener noreferrer';
-    manual.textContent = ko ? '사용 설명서' : 'User guide';
-    panel.append(manual);
+  ]
+}, ko, topic, 'konggomul-talk');
     return new Popup(panel, POPUP_TYPE.TEXT, '', {
-        leftAlign: true, allowVerticalScrolling: true, okButton: ko ? '닫기' : 'Close',
+        leftAlign:true, allowVerticalScrolling:true, okButton:ko?'닫기':'Close',
     }).show();
 }
+
+function buildAmbasaGuide(doc, guide, ko, topic, slug, options = {}) {
+    const lang = ko ? 0 : 1, tr = pair => pair[lang], pages = guide.pages;
+    const start = guide.starts?.[topic] || topic;
+    let active = Math.max(0, pages.findIndex(p => p.key === start));
+    const panel = doc.createElement("section");
+    panel.dataset.quickGuide = slug;
+    panel.className = "ambasa-guide";
+    const add = (parent, tag, cls, text) => {
+        const el = doc.createElement(tag);
+        if (cls) el.className = cls;
+        if (text != null) el.textContent = text;
+        if (parent) parent.append(el);
+        return el;
+    };
+    const btn = (parent, label, cls, action) => {
+        const b = add(parent, "button", cls, label); b.type = "button"; b.addEventListener("click", action); return b;
+    };
+    const icons = {"wand-magic-sparkles":"\ue2ca","book-open":"\uf518","book":"\uf02d","brain":"\uf5dc","sliders":"\uf1de","circle-info":"\uf05a","magnifying-glass":"\uf002","link":"\uf0c1","circle":"\uf111","ban":"\uf05e","code-merge":"\uf387","scissors":"\uf0c4","compress":"\uf066","pen":"\uf304","floppy-disk":"\uf0c7","arrow-rotate-left":"\uf2ea","clock":"\uf017","file-lines":"\uf15c","users":"\uf0c0","user":"\uf007","user-plus":"\uf234","globe":"\uf0ac","language":"\uf1ab","calendar-days":"\uf073","comment":"\uf075","comments":"\uf086","shuffle":"\uf074","map-location-dot":"\uf5a0","location-dot":"\uf3c5","rotate":"\uf2f1","list":"\uf03a","tag":"\uf02b","thumbtack":"\uf08d","gear":"\uf013","display":"\ue163","shield-halved":"\uf3ed","bars":"\uf0c9","calculator":"\uf1ec","chart-simple":"\ue473","scale-balanced":"\uf24e","plug":"\uf1e6","code-branch":"\uf126","gift":"\uf06b","eye":"\uf06e","font":"\uf031","sort":"\uf0dc","external-link":"\uf35d","chevron-left":"\uf053","chevron-right":"\uf054"};
+    const icon = (parent, name, color) => {
+        if (!name) return;
+        const i = add(parent, options.web ? "span" : "i", options.web ? "ag-glyph" : "fa-solid fa-" + name);
+        if (options.web) i.textContent = icons[name] || "\uf05a";
+        i.setAttribute("aria-hidden", "true"); if (color) i.style.color = color;
+        return i;
+    };
+    const style = add(panel, "style");
+    style.textContent = (options.web ? "@font-face{font-family:AmbasaGuideGlyphs;src:url('../assets/iriver-native/webfonts/fa-solid-900.woff2') format('woff2');font-weight:900}.ambasa-guide .ag-glyph{font-family:AmbasaGuideGlyphs;font-weight:900;font-style:normal}" : "") +
+        `.ambasa-guide{width:100%;max-width:36rem;box-sizing:border-box;margin:0 auto;text-align:start;line-height:1.5;overflow-wrap:anywhere;--ag-line:color-mix(in srgb,currentColor 20%,transparent);--ag-soft:color-mix(in srgb,currentColor 6%,transparent)}
+        .ambasa-guide *{box-sizing:border-box}
+        .ambasa-guide :is(h3,h4,p){margin:0}
+        .ambasa-guide .ag-title{font-size:1.13em;font-weight:650;text-align:start;margin:0 0 .6em}
+        .ambasa-guide .ag-nav{display:flex;flex-wrap:wrap;gap:3px 5px;border-bottom:1px solid var(--ag-line);padding-bottom:7px;margin-bottom:12px}
+        .ambasa-guide .ag-button{appearance:none;font:inherit;color:inherit;background:transparent;border:1px solid transparent;box-shadow:none;border-radius:5px;padding:4px 8px;min-height:30px;min-width:30px;max-width:100%;cursor:pointer;text-align:center}
+        .ambasa-guide .ag-nav .ag-button,.ambasa-guide .ag-demo-choices .ag-button{font-size:.88em;line-height:1.3;white-space:normal}
+        .ambasa-guide .ag-button:is(:hover,:focus-visible){background:var(--ag-soft);border-color:var(--ag-line)}
+        .ambasa-guide .ag-button[aria-pressed=true]{background:var(--ag-soft);border-color:var(--ag-line);font-weight:650}
+        .ambasa-guide .ag-button:disabled{opacity:.35;cursor:default}
+        .ambasa-guide .ag-body{display:grid;gap:10px;min-width:0}
+        .ambasa-guide .ag-body h4{font-size:1.06em;line-height:1.35;font-weight:650}
+        .ambasa-guide .ag-lead{opacity:.87;font-size:.94em}
+        .ambasa-guide .ag-steps{display:grid;gap:0;min-width:0}
+        .ambasa-guide .ag-step{display:grid;grid-template-columns:27px minmax(0,1fr);align-items:start;gap:8px;padding:9px 0;border-top:1px solid var(--ag-line)}
+        .ambasa-guide .ag-step:first-child{border-top:0}
+        .ambasa-guide .ag-step-icon{display:grid;place-items:center;border-radius:5px;background:var(--ag-soft);height:27px}
+        .ambasa-guide .ag-step strong{display:block;font-weight:650;font-size:.95em;margin:0 0 2px}
+        .ambasa-guide .ag-step p{font-size:.92em;line-height:1.48}
+        .ambasa-guide .ag-demo{border:1px solid var(--ag-line);padding:10px;border-radius:7px;display:grid;gap:8px;min-width:0}
+        .ambasa-guide .ag-demo strong{font-size:.93em}
+        .ambasa-guide .ag-demo-choices{display:flex;flex-wrap:wrap;gap:4px}
+        .ambasa-guide .ag-demo-choices i,.ambasa-guide .ag-demo-choices .ag-glyph{margin-inline-end:5px}
+        .ambasa-guide .ag-example{white-space:pre-line;background:var(--ag-soft);padding:8px;border-radius:5px;font-size:.92em;line-height:1.5;min-width:0}
+        .ambasa-guide .ag-demo-note{font-size:.79em;opacity:.68}
+        .ambasa-guide .ag-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:12px;border-top:1px solid var(--ag-line);padding-top:9px}
+        .ambasa-guide .ag-manual{display:inline-flex;align-items:center;gap:5px;color:inherit;font-size:.87em;text-decoration:underline;text-underline-offset:2px}
+        .ambasa-guide .ag-controls{display:flex;align-items:center;gap:4px;margin-inline-start:auto;flex-shrink:0}
+        .ambasa-guide .ag-count{font-size:.82em;font-variant-numeric:tabular-nums;min-width:3.2em;text-align:center;opacity:.8}
+        .ambasa-guide .ag-budget-bar{height:12px;border-radius:4px;display:flex;overflow:hidden;background:var(--ag-soft)}
+        .ambasa-guide .ag-budget-bar>span:first-child{background:#5995ed}
+        .ambasa-guide .ag-budget-bar>span:last-child{flex:1;background:#36a269}
+        .ambasa-guide input[type=range]{width:100%;max-width:100%;margin:0}
+        .ambasa-guide .ag-budget-caption{font-variant-numeric:tabular-nums;font-size:.88em;white-space:pre-line}
+        @media(max-width:360px){.ambasa-guide .ag-button{padding:4px 6px}.ambasa-guide .ag-step{grid-template-columns:24px minmax(0,1fr);gap:6px}.ambasa-guide .ag-step-icon{height:24px}}`;
+    add(panel,"h3","ag-title",tr(guide.title));
+    const nav = add(panel,"nav","ag-nav"); nav.setAttribute("aria-label",ko?"사용 안내 목차":"Guide contents");
+    const body = add(panel,"div","ag-body");
+    const footer = add(panel,"div","ag-footer");
+    const manual = add(footer,"a","ag-manual");
+    manual.href = "https://ambasas2.github.io/"+(ko?"ko":"en")+"/"+slug+".html";
+    manual.target="_blank"; manual.rel="noopener noreferrer"; icon(manual,"external-link");
+    manual.append(doc.createTextNode(ko?"사용설명서 바로가기":"Open user guide"));
+    const controls = add(footer,"div","ag-controls");
+    const previous = btn(controls,"","ag-button",()=>show(active-1)); icon(previous,"chevron-left"); previous.setAttribute("aria-label",ko?"이전 페이지":"Previous page");
+    const count = add(controls,"span","ag-count"); count.setAttribute("role","status");
+    const next = btn(controls,"","ag-button",()=>show(active+1)); icon(next,"chevron-right"); next.setAttribute("aria-label",ko?"다음 페이지":"Next page");
+    const tabs = pages.map((p,i)=>{const b=btn(nav,tr(p.nav),"ag-button",()=>show(i)); b.dataset.guidePage=p.key; return b;});
+    function renderDemo(parent,demo) {
+        const sample=add(parent,"section","ag-demo"); add(sample,"strong","",tr(demo.title));
+        if(demo.type==="choices"){
+            const group=add(sample,"div","ag-demo-choices"); group.setAttribute("role","group"); group.setAttribute("aria-label",tr(demo.title));
+            const example=add(sample,"div","ag-example"); example.setAttribute("aria-live","polite");
+            const buttons=demo.options.map((o,i)=>{const b=btn(group,"","ag-button",()=>select(i)); b.dataset.guideDemoChoice=String(i); icon(b,o.icon,o.color); b.append(doc.createTextNode(tr(o.label))); return b;});
+            function select(i){buttons.forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));example.textContent=tr(demo.options[i].body);}
+            select(0);
+        } else if(demo.type==="budget"){
+            add(sample,"p","ag-lead",tr(demo.lead));
+            const range=add(sample,"input"); range.type="range";range.min="2000";range.max="6000";range.step="500";range.value="3000";range.setAttribute("aria-label",ko?"책별 예산 예시":"Example book cap");
+            const bar=add(sample,"div","ag-budget-bar"); bar.setAttribute("aria-hidden","true"); const used=add(bar,"span"); add(bar,"span");
+            const caption=add(sample,"p","ag-budget-caption"); caption.setAttribute("aria-live","polite");
+            const render=()=>{const n=Number(range.value);used.style.width=(2000/n*100)+"%";caption.textContent=ko?`최대 ${n.toLocaleString("ko-KR")}토큰\n상시 2,000 / 추가 가능 ${(n-2000).toLocaleString("ko-KR")}`:`Cap ${n.toLocaleString("en-US")} tokens\nAlways on 2,000 / Remaining ${(n-2000).toLocaleString("en-US")}`;};
+            range.addEventListener("input",render);render();
+        }
+        add(sample,"small","ag-demo-note",ko?"연습용 예시입니다. 실제 설정이나 데이터는 바뀌지 않습니다.":"Practice example. No actual settings or data are changed.");
+    }
+    function show(index){
+        if(index<0||index>=pages.length)return;
+        active=index;const p=pages[index];panel.dataset.guideActive=p.key;
+        tabs.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===index)));
+        body.replaceChildren();add(body,"h4","",tr(p.heading));add(body,"p","ag-lead",tr(p.lead));
+        const steps=add(body,"div","ag-steps");
+        for(const step of p.steps){
+            const item=add(steps,"div","ag-step");icon(add(item,"span","ag-step-icon"),step.icon,step.color);
+            const text=add(item,"div");add(text,"strong","",tr(step.label));add(text,"p","",tr(step.body));
+        }
+        if(p.demo)renderDemo(body,p.demo);
+        previous.disabled=index===0;next.disabled=index===pages.length-1;count.textContent=(index+1)+" / "+pages.length;
+        const scroller = panel.closest(".popup-content, .lm-popup-body, dialog");
+        if (scroller) scroller.scrollTop = 0;
+    }
+    show(active);
+    return panel;
+}
+
