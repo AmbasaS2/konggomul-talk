@@ -3523,7 +3523,7 @@ function ensurePanel() {
         <div id="tua-home-list" class="tua-home-list" role="list" aria-label="${uiHtml('home.list')}"></div>
       </section>
       <div id="tua-in-panel-settings" class="tua-in-panel-settings">
-        <div class="tua-settings-title"><span id="tua-settings-icon">🐕</span><span id="tua-settings-title-text">${uiHtml('app.settings')}</span></div>
+        <div class="tua-settings-title"><span id="tua-settings-icon">🐕</span><button type="button" id="tua-room-guide" class="menu_button menu_button_icon"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button><span id="tua-settings-title-text">${uiHtml('app.settings')}</span></div>
         <div class="tua-setting-section-label">${uiHtml('settings.common')}</div>
         <div class="tua-theme-picker">
           <div class="tua-theme-title">${uiHtml('panel.theme')}</div>
@@ -3726,6 +3726,11 @@ function ensurePanel() {
   });
   $('#tua-collapse').on('click', (e) => { e.preventDefault(); e.stopPropagation(); setPanelCollapsed(true); });
   $('#tua-collapsed-button').on('click', (e) => { e.preventDefault(); e.stopPropagation(); if (collapsedButtonSuppressClick) { collapsedButtonSuppressClick = false; return; } void openPanelWhenReady({ expand: true }); });
+  const guideButton = document.querySelector('#tua-room-guide');
+  if (guideButton) {
+      guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '빠른 안내' : 'Quick guide');
+      guideButton.onclick = () => openQuickGuide();
+  }
   $('#tua-settings-open').on('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -6707,6 +6712,7 @@ function renderSettings() {
         </div>
       </div>
       <div class="tua-global-debug-box">
+        <button type="button" id="tua-guide" class="menu_button tua-debug-settings-button"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
         <button type="button" id="tua-reset-character-rooms" class="menu_button tua-debug-settings-button"><i class="fa-solid fa-broom" aria-hidden="true"></i> <span>${uiHtml('settings.cleanup')}</span></button>
         <div id="tua-debug-panel"></div>
       </div>
@@ -6723,6 +6729,11 @@ function renderSettings() {
   $('#tua-setting-profile').on('change input', readGlobalSettingsUI);
   $('#tua-display-position').on('change', readDisplayPositionUI);
   $('#tua-display-mode').on('change', readDockModeUI);
+  const guideButton = document.querySelector('#tua-guide');
+  if (guideButton) {
+      guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '빠른 안내' : 'Quick guide');
+      guideButton.onclick = () => openQuickGuide();
+  }
   $('#tua-reset-character-rooms').on('click', openConversationDataCleanupMenu);
   typeof mountSlothDebugPanel !== "undefined" && mountSlothDebugPanel(document.getElementById('tua-debug-panel'), slothDebug, {getPopup:()=>({Popup,POPUP_TYPE})});
 }
@@ -8235,4 +8246,32 @@ export async function onClean() {
   } finally {
     cleanInProgress = false;
   }
+}
+
+function openQuickGuide() {
+    const ko = /^ko/i.test(ctx()?.getCurrentLocale?.());
+    const [heading, ...lines] = [
+        ko ? "대화방 사용법" : "Using rooms",
+        ko ? "연결 프로필을 고르고 대화할 캐릭터의 방을 여세요. 같은 캐릭터와 다른 설정으로 대화하려면 새 방을 만드세요." : "Choose a connection profile and open a room for your character. Create another room to try a different setup with the same character.",
+        ko ? "기존 방에 한 명을 초대할 때는 게스트 톡을, 여러 명이 함께 이야기할 때는 그룹 톡을 사용하세요. 대화는 메인 RP와 따로 이어집니다." : "Use Guest Talk to invite someone into the current room, or Group Talk for a conversation with several characters. These chats stay separate from the main RP.",
+    ];
+    const panel = document.createElement('section');
+    panel.dataset.quickGuide = 'konggomul-talk';
+    const title = document.createElement('h3');
+    title.textContent = heading;
+    panel.append(title);
+    for (const line of lines) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = line;
+        panel.append(paragraph);
+    }
+    const manual = document.createElement('a');
+    manual.href = 'https://ambasas2.github.io/' + (ko ? 'ko' : 'en') + '/konggomul-talk.html';
+    manual.target = '_blank';
+    manual.rel = 'noopener noreferrer';
+    manual.textContent = ko ? '사용 설명서' : 'User guide';
+    panel.append(manual);
+    return new Popup(panel, POPUP_TYPE.TEXT, '', {
+        leftAlign: true, allowVerticalScrolling: true, okButton: ko ? '닫기' : 'Close',
+    }).show();
 }
