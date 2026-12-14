@@ -6734,9 +6734,16 @@ function renderSettings() {
   const guideButton = document.querySelector('#tua-guide');
   if (guideButton) {
       guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '사용 안내' : 'User guide');
-      const header = document.querySelector('#tua-settings > .inline-drawer-header');
-      const chevron = header?.querySelector('.inline-drawer-icon');
-      if (chevron) header.insertBefore(guideButton, chevron);
+      const heading = document.getElementById('tua-display-mode-label');
+      if (heading) {
+          const row = document.createElement('div');
+          row.className = 'tua-settings-guide-header';
+          row.style.cssText = 'display:flex;align-items:center;gap:4px;min-width:0;';
+          heading.before(row);
+          row.append(heading, guideButton);
+      } else {
+          document.querySelector('#tua-settings .tua-settings-inner')?.prepend(guideButton);
+      }
       guideButton.style.cssText = 'flex:0 0 auto;margin-inline-start:auto;margin-block:0;padding:0;min-width:1.8em;width:1.8em;height:1.8em;border:0;background:transparent;box-shadow:none;';
       guideButton.onclick = event => { event.preventDefault(); event.stopPropagation(); return openQuickGuide('settings'); };
   }
