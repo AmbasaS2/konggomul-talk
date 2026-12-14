@@ -6,14 +6,14 @@ import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, 
 import { countRoomData } from './room-reset.js';
 
 /*
- * 🐕 콩고물 톡 v5.6.23
+ * 🐕 콩고물 톡 v5.6.24
  * Separate in-character companion conversation for SillyTavern.
  * - Main RP chat is read as context, but assistant messages are NOT auto-injected into it.
  * - Enabled static Chat Completion preset instructions are optional; RP markers and context are rebuilt separately.
  */
 
 const MODULE_NAME = 'title_undecided_assistant';
-const EXTENSION_VERSION = '5.6.23';
+const EXTENSION_VERSION = '5.6.24';
 const DELETION_MARKER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GUEST_ROOM_STORE_KEY = '__konggomul_guest_ooc__';
 const GROUP_ROOM_STORE_KEY = '__konggomul_group_talk__';
@@ -6734,9 +6734,16 @@ function renderSettings() {
   const guideButton = document.querySelector('#tua-guide');
   if (guideButton) {
       guideButton.setAttribute('aria-label', guideButton.title = /^ko/i.test(ctx()?.getCurrentLocale?.()) ? '사용 안내' : 'User guide');
-      const header = document.querySelector('#tua-settings > .inline-drawer-header');
-      const chevron = header?.querySelector('.inline-drawer-icon');
-      if (chevron) header.insertBefore(guideButton, chevron);
+      const heading = document.getElementById('tua-display-mode-label');
+      if (heading) {
+          const row = document.createElement('div');
+          row.className = 'tua-settings-guide-header';
+          row.style.cssText = 'display:flex;align-items:center;gap:4px;min-width:0;';
+          heading.before(row);
+          row.append(heading, guideButton);
+      } else {
+          document.querySelector('#tua-settings .tua-settings-inner')?.prepend(guideButton);
+      }
       guideButton.style.cssText = 'flex:0 0 auto;margin-inline-start:auto;margin-block:0;padding:0;min-width:1.8em;width:1.8em;height:1.8em;border:0;background:transparent;box-shadow:none;';
       guideButton.onclick = event => { event.preventDefault(); event.stopPropagation(); return openQuickGuide('settings'); };
   }
