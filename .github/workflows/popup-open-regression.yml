@@ -1,0 +1,14 @@
+name: Popup responsiveness regression
+on:
+  push:
+    branches: [main, fix/open-panel-before-storage]
+  pull_request:
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test tests/*.test.mjs
