@@ -291,5 +291,8 @@
   "konggomul.error.importContextChanged": "캐릭터 또는 확장 상태가 바뀌어 가져오기를 취소했어. 백업 데이터는 반영되지 않았어.",
   "konggomul.error.ambiguousLegacyOwner": "일부 기존 캐릭터 저장 키의 소유자가 불명확해. 파일은 캐릭터에 임의로 할당하지 않고 보존했어. 대화 데이터 정리 > 캐릭터별 초기화에서 내보낸 뒤 수동으로 복원해 줘.",
   "konggomul.error.unsavedDisableBackup": "저장되지 않은 대화를 검증된 복구 파일 {0}에 보존했어. 새로고침하기 전에 이 파일을 보관해 줘.",
-  "konggomul.error.unsavedDisableFailed": "저장되지 않은 대화를 백업하지 못했어. 같은 페이지에서 다시 활성화하면 복구할 수 있지만, 새로고침하면 유실될 수 있어."
+  "konggomul.error.unsavedDisableFailed": "저장되지 않은 대화를 백업하지 못했어. 같은 페이지에서 다시 활성화하면 복구할 수 있지만, 새로고침하면 유실될 수 있어.",
+  "konggomul.group.fixedLimit": "현재 모델이나 프리셋의 문맥 한도에 필수 설정과 답변이 들어가지 않아. 문맥 한도를 확인하거나 더 긴 문맥을 지원하는 모델을 선택해 줘.",
+  "konggomul.group.providerLimit": "제공자가 문맥 한도 초과로 요청을 거절했어. 이어쓰기를 누르면 다음 요청에 포함할 대화 개수를 정할 수 있어.",
+  "konggomul.group.retryCount": "이번 요청에만 포함할 최근 대화 개수(1~{0})를 입력해 줘. 최신 대화와 직접 인용은 유지해. 취소하면 요청을 보내지 않아."
 }

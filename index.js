@@ -39,7 +39,7 @@ function clipRequest(text, end, start = 0) {
 import { slothDebug, mountSlothDebugPanel, copySlothDebugText } from './slothDebug.mjs';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from '../../../popup.js';
 import { saveSettings as saveSillyTavernSettings } from '../../../../script.js';
-import { GROUP_MEMORY_DEFAULT, GROUP_OUTPUT_DEFAULT, groupRoomFields, getGroupHistory, extractGroupResponse, parseGroupCompletion } from './group-talk.js';
+import { GROUP_MEMORY_DEFAULT, GROUP_OUTPUT_DEFAULT, groupRoomFields, getGroupHistory, groupBudgetRoute, fitGroupHistory, isGroupContextError, extractGroupResponse, parseGroupCompletion } from './group-talk.js';
 import { ROOM_INDEX_FORMAT, readRoomIndex, writeRoomIndex, withRoomStorageLock, readRoomSnapshot, writeRoomSnapshot, deleteRoomSnapshot, deleteRoomIndex, backupLegacyRooms, readLegacyRoomBackup } from './room-storage.js';
 import { countRoomData } from './room-reset.js';
 
@@ -496,6 +496,9 @@ const UI_ENGLISH = Object.freeze({
   "error.ambiguousLegacyOwner": "Some old character keys are ambiguous. Their files were retained without assigning them to a character. Export them from Conversation Data Cleanup > Reset by character before restoring manually.",
   "error.unsavedDisableBackup": "Unsaved conversations were preserved in this verified recovery file: {0}. Keep it before reloading.",
   "error.unsavedDisableFailed": "Unsaved conversations could not be backed up. An in-page re-enable may recover them; a full reload may lose them.",
+  "group.fixedLimit": "The selected model or preset has too little room for the required context and reply. Check the context limit or choose a larger model.",
+  "group.providerLimit": "The provider rejected this conversation as too long. Continue to choose how much recent history to include in the next request.",
+  "group.retryCount": "Recent messages for this request only (1–{0}). The latest message and direct quote are kept. Cancel to stop.",
   "group.operationFailed": "Group Talk operation failed: {0}",
   "group.exportFailed": "Group Talk export failed: {0}",
   "group.importFailed": "Group Talk import failed: {0}"
@@ -514,7 +517,7 @@ function uiError(key, ...values) {
   error[UI_ERROR_TAG] = { key, values };
   return error;
 }
-function uiErrorDetail(error) {
+function uiErrorDetail(error, diagnostic = error) {
   let detail = error;
   for (let i = 0; i < 4; i++) {
     const localized = detail?.[UI_ERROR_TAG];
@@ -526,7 +529,7 @@ function uiErrorDetail(error) {
   }
   // The original error (including server/provider details) remains available
   // for troubleshooting; never inject its unlocalized text into a UI notice.
-  console.warn('[Konggomul] UI error detail', error);
+  console.warn('[Konggomul] UI error detail', diagnostic);
   const message = String(detail?.message || detail || '');
   // These prefixes are the extension's own file-storage diagnostics, not
   // translated provider messages. Preserve the existing recovery guidance.
@@ -3279,7 +3282,6 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
   // Structured Group Talk output must not inherit the plain-text/NO-JSON instruction.
   const outputTail = options.outputFormat === 'group' ? String(tail || '').trim() : textOnlyTail(tail);
   systemPrompt = wireText(systemPrompt);
-    const safePrompt = wireText(stringifyPromptMessages(appendTailToMessages(prompt, outputTail)));
   const includePreset = options.outputFormat === 'group'
     ? getGlobalGroupSettings().includePreset === true : s.includePreset !== false;
   const preset = getKongtalkPresetPrompts(context, resolvedProfile, includePreset, options.generationType || 'normal');
@@ -3289,7 +3291,68 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
     user: options.outputFormat === 'group' ? (room?.groupBinding?.name || getUserName()) : getUserName(),
     dedicated: !!resolvedProfile,
   });
-  const presetRequest = presetMessages.length ? buildKongtalkPresetRequest(presetMessages, systemPrompt, safePrompt) : null;
+  const shape = input => {
+    const safePrompt = wireText(stringifyPromptMessages(appendTailToMessages(input, outputTail)));
+    const presetRequest = presetMessages.length ? buildKongtalkPresetRequest(presetMessages, systemPrompt, safePrompt) : null;
+    const mergedPrompt = `${String(systemPrompt || '')}\n\nCURRENT KONGGOMUL TALK CONVERSATION:\n${safePrompt}`;
+    return { safePrompt, presetRequest, mergedPrompt };
+  };
+  let request = shape(prompt);
+  if (options.groupContext && (!selectedBefore || resolvedProfile)) {
+    const group = options.groupContext;
+    const started = performance.now();
+    const selectedModel = context.getChatCompletionModel?.();
+    const selectedSource = context.chatCompletionSettings?.chat_completion_source;
+    let models;
+    if (context.mainApi === 'openai' && selectedModel) {
+      try { models = (await import('../../../openai.js')).model_list; }
+      catch { /* A host without a model list may still supply an explicit limit. */ }
+    }
+    const route = groupBudgetRoute(context, resolvedProfile, includePreset, models);
+    const check = () => {
+      assertRequestCurrent();
+      assertGroupTaskCurrent(generationTask);
+      if (String(getSettings().selectedProfile || '').trim() !== selectedBefore || (!resolvedProfile &&
+        (context.getChatCompletionModel?.() !== selectedModel || context.chatCompletionSettings?.chat_completion_source !== selectedSource))) {
+        throw new DOMException('Connection changed', 'AbortError');
+      }
+    };
+    check();
+    const shapeRows = rows => rows === group.rows ? request : shape([{ role: 'user', content: group.render(rows) }]);
+    const makeMessages = rows => {
+      const part = shapeRows(rows);
+      if (part.presetRequest) return part.presetRequest;
+      if (resolvedProfile) return [{ role:'user', content:part.mergedPrompt }];
+      return [{ role:'system', content:systemPrompt.trim() }, { role:'user', content:part.safePrompt.trim() }];
+    };
+    let checks = 0;
+    const count = async messages => {
+      check();
+      if (messages.some(m => /<\|(?:endoftext|fim_prefix|fim_middle|fim_suffix|endofprompt)\|>/.test(m.content))) return;
+      checks++;
+      try {
+        const response = await fetch('/api/tokenizers/openai/count?model=' + encodeURIComponent(route.tokenizer), {
+          method:'POST', headers:context.getRequestHeaders(), body:JSON.stringify(messages),
+          signal:generationTask.controller.signal,
+        });
+        if (!response.ok) return;
+        const tokens = (await response.json())?.token_count;
+        if (Number.isSafeInteger(tokens) && tokens > 0) return tokens;
+      } catch (error) {
+        if (error?.name === 'AbortError' || generationTask.controller.signal.aborted) throw error;
+      }
+    };
+    const fit = await fitGroupHistory({ ...group, limit:route.limit, output:groupRawMaxTokens, makeMessages,
+      count:route.tokenizer && typeof context.getRequestHeaders === 'function' ? count : null });
+    check();
+    generationTask.includedMessages = fit.rows.length;
+    addDebugLog('group.budget', '', { hasLimit:!!route.limit, limit:route.limit, hasTokenizer:!!route.tokenizer,
+      inputTokens:fit.tokens, outputTokens:groupRawMaxTokens, messages:fit.rows.length,
+      dropped:fit.dropped, isBlocked:fit.blocked, tokenCheckCount:checks, elapsedMs:Math.round(performance.now()-started) });
+    if (fit.blocked) throw uiError('group.fixedLimit');
+    if (fit.dropped) request = shapeRows(fit.rows);
+  }
+  const { safePrompt, presetRequest, mergedPrompt } = request;
   addDebugLog('request.start', '콩고물 톡 생성 요청 시작', {
     selectedProfile: selectedBefore,
     requestedMaxTokens: safeMaxTokens,
@@ -3299,10 +3362,6 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
     presetPromptCount: presetMessages.length,
     presetPromptStatus: preset.reason,
   });
-  const mergedPrompt = `${String(systemPrompt || '')}
-
-CURRENT KONGGOMUL TALK CONVERSATION:
-${safePrompt}`;
 
   if (selectedBefore && !resolvedProfile) {
     throw uiError('dialog.profileMissing');
@@ -3648,10 +3707,15 @@ async function generateGroupCompletion(userText, task) {
   };
   const system = await buildGroupTalkSystemPrompt(userText, participants, room);
   assertGroupTaskCurrent(task);
-  const latest = userText ? '[NEW HUMAN MESSAGE]\nUSER (' + userName + '): ' + formatQuotedMessageContent(userText, getCurrentUserQuote(userText))
+  const directQuote = userText ? getCurrentUserQuote(userText) : null;
+  const latest = userText ? '[NEW HUMAN MESSAGE]\nUSER (' + userName + '): ' + formatQuotedMessageContent(userText, directQuote)
     : '[CONTINUE]\nThere is no new human message. ' + (history.length ? 'Continue the latest actual exchange.' : 'Start a natural exchange consistent with the established character relationships.');
-  const historyText = history.map(format).join('\n\n');
-  const prompt = '[PREVIOUS GROUP CONVERSATION]\n' + (historyText || '(This room has no earlier conversation.)') + '\n\n' + latest;
+  const rows = history.map(message => wireText(format(message)));
+  const historyText = rows.join('\n\n');
+  const render = text => '[PREVIOUS GROUP CONVERSATION]\n' + (text || '(This room has no earlier conversation.)') + '\n\n' + latest;
+  const prompt = render(historyText);
+  const groupContext = { rows, render: kept => render(kept.join('\n\n')), manualLimit:task.manualLimit,
+    quoteIndex:directQuote?.messageId ? history.findIndex(m => m.id === directQuote.messageId) : -1 };
   addDebugLog('group.request', 'Group Talk: one request with complete speaking turns.', {
     participantCount: participants.length, historyMessages: history.length,
     historyLimit: globalGroup.memoryMessages, outputTarget: globalGroup.maxTokens,
@@ -3659,7 +3723,7 @@ async function generateGroupCompletion(userText, task) {
     historyCharacters: historyText.length,
   });
   const raw = await generateWithSelectedProfile(system, [{ role: 'user', content: prompt }], globalGroup.maxTokens,
-    'Return only the numbered group messages JSON. Keep every complete speaking turn together.', task, { outputFormat: 'group', generationType: userText ? 'normal' : 'continue' });
+    'Return only the numbered group messages JSON. Keep every complete speaking turn together.', task, { outputFormat: 'group', groupContext, generationType: userText ? 'normal' : 'continue' });
   assertGroupTaskCurrent(task);
   const turns = parseGroupCompletion(raw, participants);
   if (!turns.length) throw uiError('group.parseFailed');
@@ -6380,6 +6444,7 @@ function groupPauseBetweenTurns(task) {
   });
 }
 
+const groupContextRetries = new Map();
 async function runGroupGeneration({ text = '', continuation = false }) {
   if (groupStartPending || generationInFlight || !lifecycleEnabled || !getSettings().enabled || getRoomMode() !== 'groupTalk') return;
   groupStartPending = true;
@@ -6391,12 +6456,19 @@ async function runGroupGeneration({ text = '', continuation = false }) {
     if (!(await checkGroupReferenceBeforeGeneration()) || !lifecycleEnabled || cleanInProgress || startEpoch !== lifecycleEpoch || !getSettings().enabled || getActiveRoom()?.id !== initialId) return;
     const room = getActiveRoom();
     retry = continuation ? getUnansweredMessage(room) : null;
+    const priorLimit = continuation && groupContextRetries.get(room.messages.at(-1)?.id);
+    let manualLimit;
+    if (priorLimit) {
+      const input = window.prompt(uiText('group.retryCount', priorLimit));
+      if (!input || !/^\d+$/.test(input.trim()) || Number(input) < 1 || Number(input) > priorLimit) return;
+      manualLimit = Number(input);
+    }
     if (getGroupParticipants(room).length < 2 || getGroupParticipants(room).length !== room.groupCharacterKeys.length) {
       alert(uiText('group.missing')); return;
     }
     const box = document.getElementById('tua-messages');
     task = {
-      id: ++generationTaskCounter, kind: 'group', phase: 'generating', roomId: room.id,
+      id: ++generationTaskCounter, kind: 'group', phase: 'generating', roomId: room.id, manualLimit,
       loadingId: '', startedAt: Date.now(), requestCharKey: GROUP_ROOM_STORE_KEY,
       rpSignature: '', personaKey: getCurrentGuestPersonaBinding().key, groupContextKey: groupContextKey(),
       persistenceEpoch, lifecycleEpoch, controller: new AbortController(),
@@ -6471,12 +6543,19 @@ async function runGroupGeneration({ text = '', continuation = false }) {
       if (message) {
         markMessageDeleted(task.loadingId);
         message.id = 'msg_group_error_' + task.id + '_' + Date.now();
-        message.content = uiText('dialog.restoreError', uiErrorDetail(error));
+        if (isGroupContextError(error)) {
+          const canReduce = task.includedMessages > 1;
+          if (canReduce) {
+            groupContextRetries.set(message.id, task.includedMessages);
+            if (groupContextRetries.size > 16) groupContextRetries.delete(groupContextRetries.keys().next().value);
+          }
+          message.content = uiText(canReduce ? 'group.providerLimit' : 'group.fixedLimit');
+        } else message.content = uiText('dialog.restoreError', uiErrorDetail(error, requestFailure(error)));
         message.loading = false; message.error = true; task.loadingId = '';
         current.updatedAt = Date.now();
         if (retry) removeFailedReply(current, retry.errorId);
       }
-      addDebugLog('group.error', 'Group Talk request failed.', { error: String(error?.message || error) });
+      addDebugLog('group.error', 'Group Talk request failed.', { ...requestFailure(error), isContextLimit:isGroupContextError(error) });
       await saveRooms(); renderMessages();
     } else if (!task && !isAbortError(error)) {
       alert(uiText('dialog.restoreError', uiErrorDetail(error)));

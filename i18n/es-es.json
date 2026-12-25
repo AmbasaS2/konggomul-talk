@@ -291,5 +291,8 @@
   "konggomul.error.importContextChanged": "Se canceló la importación porque cambió el personaje o el estado de la extensión. No se aplicaron datos de la copia.",
   "konggomul.error.ambiguousLegacyOwner": "Algunas claves antiguas de personajes son ambiguas. Sus archivos se conservaron sin asignarlos. Expórtalos desde Limpieza de conversaciones > Restablecer por personaje y restáuralos manualmente.",
   "konggomul.error.unsavedDisableBackup": "Las conversaciones sin guardar se conservaron en el archivo de recuperación verificado {0}. Consérvalo antes de recargar.",
-  "konggomul.error.unsavedDisableFailed": "No se pudo respaldar las conversaciones sin guardar. Reactivar en la misma página podría recuperarlas; recargar podría perderlas."
+  "konggomul.error.unsavedDisableFailed": "No se pudo respaldar las conversaciones sin guardar. Reactivar en la misma página podría recuperarlas; recargar podría perderlas.",
+  "konggomul.group.fixedLimit": "No hay espacio para el contexto obligatorio y la respuesta. Revisa el límite o cambia de modelo.",
+  "konggomul.group.providerLimit": "El proveedor rechazó la solicitud por exceso de contexto. Al continuar podrás elegir cuántos mensajes incluir.",
+  "konggomul.group.retryCount": "Mensajes recientes solo para esta solicitud (1–{0}). Se conservan el último mensaje y la cita directa. Cancela para detenerte."
 }

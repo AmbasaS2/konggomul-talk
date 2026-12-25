@@ -291,5 +291,8 @@
   "konggomul.error.importContextChanged": "角色或扩展状态已变化，导入已取消，未应用备份数据。",
   "konggomul.error.ambiguousLegacyOwner": "部分旧角色键的归属不明确。文件已保留，未分配给任何角色。请从会话数据清理 > 按角色重置导出，再手动恢复。",
   "konggomul.error.unsavedDisableBackup": "未保存的会话已保留在验证过的恢复文件 {0} 中。请在刷新前妥善保管。",
-  "konggomul.error.unsavedDisableFailed": "无法备份未保存的会话。在同一页面重新启用可能恢复，但刷新可能导致丢失。"
+  "konggomul.error.unsavedDisableFailed": "无法备份未保存的会话。在同一页面重新启用可能恢复，但刷新可能导致丢失。",
+  "konggomul.group.fixedLimit": "必要信息和回复超出了上下文限制。请检查预设上限或更换模型。",
+  "konggomul.group.providerLimit": "提供商因上下文过长拒绝了请求。续写时可选择历史消息数。",
+  "konggomul.group.retryCount": "仅本次使用的近期消息数（1–{0}）。保留最新消息及直接引用。取消即可停止。"
 }
