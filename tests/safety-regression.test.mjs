@@ -248,7 +248,7 @@ test('failed cancellation save does not strand busy state or remove another owne
 });
 
 test('main API pending promise prevents overlapping Konggomul requests and releases after completion',async()=>{
-  const f=fixture(['generateWithSelectedProfile'],[
+  const f=fixture(['requestFailure','wireText','generateWithSelectedProfile'],[
     "let calls=0,resolveRequest;const context={generateRaw:()=>{calls++;return new Promise(resolve=>resolveRequest=resolve);}};",
     "const ctx=()=>context,getSettings=()=>({selectedProfile:'',includePreset:false}),isGenerationStorageContextCurrent=()=>true,uiError=k=>Error(k),textOnlyTail=x=>x,stringifyPromptMessages=x=>String(x),appendTailToMessages=(x,t)=>x+t,getKongtalkPresetPrompts=()=>({messages:[],reason:'off'}),prepareKongtalkPresetMessages=()=>[],getActiveRoom=()=>({}),getSpeakerName=()=> 'A',getUserName=()=> 'U',addDebugLog=()=>{},rememberOutgoingPrompt=()=>{},extractAssistantText=x=>x;",
   ].join('\n'),'{generateWithSelectedProfile,calls:()=>calls,finish:x=>resolveRequest(x)}');

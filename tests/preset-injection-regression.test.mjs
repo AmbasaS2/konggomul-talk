@@ -14,7 +14,7 @@ const extract = (start, end) => {
 const helpers = extract("function getKongtalkPresetPrompts(", "\nasync function generateWithSelectedProfile(");
 const request = extract("async function generateWithSelectedProfile(", "\nfunction sanitizeAssistantReply");
 const tails = extract("function appendTailToMessages(", "\nasync function refreshProfiles(");
-const create = new Function('deps', helpers + '\n' + tails + '\n' + request + `
+const create = new Function('deps', extract('function requestFailure(', 'function wireText(') + extract('function wireText(', '\n}') + '}\n' + helpers + '\n' + tails + '\n' + request + `
   const {ctx, getSettings, resolveSelectedConnectionProfileFresh, getGlobalGroupSettings,
     getActiveRoom, getSpeakerName, getUserName, textOnlyTail, addDebugLog, uiText, uiError,
     getConnectionManagerRequestService, getEffectiveProfileMaxTokens, setStatus,

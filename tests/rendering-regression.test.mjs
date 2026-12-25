@@ -21,7 +21,7 @@ const extract = name => {
 };
 const functions = [
   'clampInt','normalizeAssistantVariantState','getAssistantVariantState','selectAssistantVariant',
-  'appendAssistantVariant','normalizeQuotedReference','escapeHtml','normalizeNewlines',
+  'appendAssistantVariant','clipRequest','normalizeQuotedReference','escapeHtml','normalizeNewlines',
   'renderSpeakerNameWithAvatar','bindSpeakerAvatarFallbacks','getMessageRenderLabels',
   'reconcileMessageNodes','updateMessageNode','renderGroupMessages','renderMessages',
   'renderHome','renderRoomList','toggleRoomList','canRenderPanel','canRenderMessages',

@@ -1,3 +1,41 @@
+function requestFailure(error) {
+    const info = {};
+    for (let e = error, depth = 0; e && depth < 5; e = e.cause, depth++) {
+        const message = String(e.message ?? e).slice(0, 512);
+        const status = Number(e.status ?? e.statusCode ?? e.response?.status ?? message.match(/(?:HTTP|status|error)\s*:?\s*([45]\d\d)\b/i)?.[1]);
+        if (status >= 400 && status < 600) info.statusCode = status;
+        if (/^(?:API request failed: )?Bad Request$/i.test(message)) info.statusCode ??= 400;
+        const code = e.code ?? e.error?.code ?? e.response?.data?.error?.code;
+        if (code === 'invalid_json') info.isInvalidJson = true;
+        if (code === 'context_length_exceeded') info.isContextLimit = true;
+        if (typeof e.retryable === 'boolean') info.isRetryable = e.retryable;
+        if (e.name === 'AbortError') info.isCancelled = true;
+        if (e.name === 'TimeoutError' || /timed? ?out/i.test(message)) info.isTimeout = true;
+    }
+    return info;
+}
+function wireText(text) {
+    if (typeof text !== 'string') return text;
+    if (typeof text.toWellFormed === 'function') return text.toWellFormed();
+    let start = 0, output = '';
+    for (let i = 0; i < text.length; i++) {
+        const unit = text.charCodeAt(i);
+        if (unit < 0xD800 || unit > 0xDFFF) continue;
+        if (unit <= 0xDBFF && text.charCodeAt(i + 1) >= 0xDC00 && text.charCodeAt(i + 1) <= 0xDFFF) {
+            i++;
+            continue;
+        }
+        output += text.slice(start, i) + '\uFFFD';
+        start = i + 1;
+    }
+    return start ? output + text.slice(start) : text;
+}
+function clipRequest(text, end, start = 0) {
+    const splits = i => text.charCodeAt(i - 1) >= 0xD800 && text.charCodeAt(i - 1) <= 0xDBFF
+        && text.charCodeAt(i) >= 0xDC00 && text.charCodeAt(i) <= 0xDFFF;
+    return text.slice(start + Number(splits(start)), end - Number(splits(end)));
+}
+
 import { slothDebug, mountSlothDebugPanel, copySlothDebugText } from './slothDebug.mjs';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from '../../../popup.js';
 import { saveSettings as saveSillyTavernSettings } from '../../../../script.js';
@@ -2165,8 +2203,8 @@ function normalizeQuotedReference(value) {
   if (!value || typeof value !== 'object' || !String(value.content || '').trim()) return null;
   return {
     messageId: String(value.messageId || ''),
-    speaker: String(value.speaker || '').slice(0, 100),
-    content: String(value.content).slice(0, 1200),
+    speaker: clipRequest(String(value.speaker || ''), 100),
+    content: clipRequest(String(value.content), 1200),
   };
 }
 
@@ -2442,7 +2480,7 @@ function collectExtensionMemoryStrings(value, path = '', out = [], seen = new We
   if (typeof value === 'string') {
     const text = value.trim();
     if (text && /(memory|summary|memo|메모|요약)/i.test(path) && !/(konggomul|konggomul|tua-panel|tua-|debug|로그)/i.test(path)) {
-      out.push(text.slice(0, 1400));
+      out.push(clipRequest(text, 1400));
     }
     return out;
   }
@@ -2485,7 +2523,7 @@ function getExtensionMemoryBlock(enabled = getSettings().includeExtensionMemory 
       unique.push(piece);
       if (unique.join('\n\n').length > 4000) break;
     }
-    return unique.length ? unique.join('\n\n').slice(0, 4000) : 'No accessible extension memory/summary content was detected.';
+    return unique.length ? clipRequest(unique.join('\n\n'), 4000) : 'No accessible extension memory/summary content was detected.';
   } catch (e) {
     console.warn('[Konggomul] extension memory scan failed', e);
     return 'Extension memory scan failed in this SillyTavern build. Continue without extension memory content.';
@@ -2512,7 +2550,7 @@ function getAssistantConversationBlock(currentUserText = '') {
   const messages = getPromptRoomMessages(currentUserText, 12)
     .map((m, i) => {
       const who = m.role === 'user' ? '{{user}}' : (m.role === 'declaration' ? 'Role declaration' : getSpeakerName());
-      return `${i + 1}. ${who}: ${String(m.content || '').replace(/<[^>]+>/g, '').trim().slice(0, 1200)}`;
+      return `${i + 1}. ${who}: ${clipRequest(String(m.content || '').replace(/<[^>]+>/g, '').trim(), 1200)}`;
     });
   return messages.length ? messages.join('\n') : 'No prior Konggomul Talk messages in this room.';
 }
@@ -2637,7 +2675,7 @@ function buildParallelRoomPrompt(userText, sourceMessages = null) {
   let earlierProfile = '';
   if (opening?.role === 'assistant' && String(opening.id || '').startsWith('msg_intro_loading_')
     && !opening.loading && !opening.error && !history.includes(opening)) {
-    const openingText = String(opening.content || '').slice(0, 1200);
+    const openingText = clipRequest(String(opening.content || ''), 1200);
     const profileEnd = openingText.search(/\r?\n[ \t]*---+[ \t]*(?:\r?\n|$)/u);
     if (profileEnd > 0) earlierProfile = openingText.slice(0, profileEnd).trim();
   }
@@ -3188,7 +3226,7 @@ function buildKongtalkPresetRequest(presetMessages, systemPrompt, safePrompt) {
   // Keep the configured relative order and roles of preset instructions. Insert
   // Kongtalk's own system context among the leading system messages so it stays
   // a real system message even on providers that only accept initial system roles.
-  const result = presetMessages.map(message => ({ ...message }));
+  const result = presetMessages.map(message => ({ ...message, content: wireText(message.content) }));
   const firstNonSystem = result.findIndex(message => message.role !== 'system');
   result.splice(firstNonSystem < 0 ? result.length : firstNonSystem, 0, { role: 'system', content: String(systemPrompt || '') });
   result.push({ role: 'user', content: 'CURRENT KONGGOMUL TALK CONVERSATION:\n' + safePrompt });
@@ -3223,6 +3261,7 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
     });
     generateWithSelectedProfile.mainPending = pending;
     try { return await pending; }
+    catch (error) { addDebugLog('request.main.failed', '', requestFailure(error)); throw error; }
     finally {
       if (generateWithSelectedProfile.mainPending === pending) generateWithSelectedProfile.mainPending = null;
     }
@@ -3239,7 +3278,8 @@ async function generateWithSelectedProfile(systemPrompt, prompt, maxTokens, tail
     : safeMaxTokens;
   // Structured Group Talk output must not inherit the plain-text/NO-JSON instruction.
   const outputTail = options.outputFormat === 'group' ? String(tail || '').trim() : textOnlyTail(tail);
-  const safePrompt = stringifyPromptMessages(appendTailToMessages(prompt, outputTail));
+  systemPrompt = wireText(systemPrompt);
+    const safePrompt = wireText(stringifyPromptMessages(appendTailToMessages(prompt, outputTail)));
   const includePreset = options.outputFormat === 'group'
     ? getGlobalGroupSettings().includePreset === true : s.includePreset !== false;
   const preset = getKongtalkPresetPrompts(context, resolvedProfile, includePreset, options.generationType || 'normal');
@@ -3331,6 +3371,9 @@ ${safePrompt}`;
       });
       setStatus(`콩고물 톡 생성 완료`);
       return extracted;
+    } catch (error) {
+      addDebugLog('request.profile.failed', '', requestFailure(error));
+      throw error;
     } finally {
       clearTimeout(timer);
     }
@@ -3566,7 +3609,7 @@ async function buildGroupTalkSystemPrompt(userText, participants, room = getActi
   ] });
   return [
     'Write the next exchange in a separate Kongtalk GROUP conversation, not a continuation of the main RP scene.',
-    'The human USER is ' + JSON.stringify(human) + '. Only the human writes USER messages. Output only numbered participant messages; leave the human\'s responses, decisions, feelings and actions for the human to provide.',
+    'The human USER is ' + JSON.stringify(wireText(human)) + '. Only the human writes USER messages. Output only numbered participant messages; leave the human\'s responses, decisions, feelings and actions for the human to provide.',
     'Each numbered participant speaks only as their own character. Preserve that card\'s voice, habits, humor, emotional intensity, knowledge and motives, including distinctive flaws and disagreements.',
     'Determine how each participant knows or perceives the others using their character cards, established world knowledge, timeline, and group conversation history. A lack of direct interaction in the current RP does not mean they are strangers.',
     'Distinguish personal familiarity from knowing someone through reputation, family, work, school, conflict, or rumor. Let established or reasonably implied relationships shape recognition, speech, trust, tension, and emotional reactions.',
